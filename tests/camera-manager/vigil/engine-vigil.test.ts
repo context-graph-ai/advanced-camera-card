@@ -100,6 +100,62 @@ describe('VigilCameraManagerEngine', () => {
     );
   });
 
+  it('feed_maps_server_camera_name_to_configured_card_camera_id_before_filtering', () => {
+    const cowShedServerRow = {
+      ...cowShedRow,
+      camera_name: 'ha_vigil_cam_a17',
+    };
+    const topGateServerRow = {
+      ...serverOrderedRows[2],
+      camera_name: 'ha_vigil_cam_b42',
+    };
+    const store = createStore([
+      {
+        cameraID: 'camera.cow_shed',
+        config: createCameraConfig({
+          engine: 'vigil',
+          camera_entity: 'camera.ha_vigil_cam_a17',
+          title: 'Operator Cow Shed',
+          vigil: { classes: ['cow', 'goat'] },
+        }),
+      },
+      {
+        cameraID: 'camera.top_gate',
+        config: createCameraConfig({
+          engine: 'vigil',
+          camera_entity: 'camera.ha_vigil_cam_b42',
+          title: 'Operator Top Gate',
+          vigil: { classes: ['vehicle'] },
+        }),
+      },
+    ]);
+    for (const rows of [
+      [topGateServerRow, cowShedServerRow],
+      [cowShedServerRow, topGateServerRow],
+    ]) {
+      const results = createVigilResults(rows);
+      const cowMedia = createEngine().generateMediaFromEvents(
+        createHASS(),
+        store,
+        createVigilQuery(['camera.cow_shed'], { hasSnapshot: true }),
+        results,
+      ) as VigilEventViewMedia[];
+      const topGateMedia = createEngine().generateMediaFromEvents(
+        createHASS(),
+        store,
+        createVigilQuery(['camera.top_gate'], { hasSnapshot: true }),
+        results,
+      ) as VigilEventViewMedia[];
+
+      expect(cowMedia).toHaveLength(1);
+      expect(cowMedia[0].getCameraID()).toBe('camera.cow_shed');
+      expect(cowMedia[0].getRow().camera_name).toBe('ha_vigil_cam_a17');
+      expect(topGateMedia).toHaveLength(1);
+      expect(topGateMedia[0].getCameraID()).toBe('camera.top_gate');
+      expect(topGateMedia[0].getRow().camera_name).toBe('ha_vigil_cam_b42');
+    }
+  });
+
   it('detection_snapshot_resolves_through_api_vigil_proxy_url', async () => {
     const hass = createHASS();
     vi.mocked(hass.hassUrl).mockImplementation((path) => path);

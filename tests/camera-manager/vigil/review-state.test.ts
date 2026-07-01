@@ -27,6 +27,34 @@ describe('Vigil review state derivation', () => {
     expect(state.state).not.toBe(VigilDurableReviewState.Confirmed);
   });
 
+  it('durable_state_dismissed_from_false_alarm_marker', () => {
+    const misleadingLegacyFields = {
+      ...cowShedRow,
+      confirmed: true,
+      correction_recorded: false,
+      corrected_label: 'cow',
+    };
+
+    expect(
+      deriveVigilDurableReviewState({
+        ...misleadingLegacyFields,
+        current_correction: 'FalseAlarm',
+      }),
+    ).toEqual({
+      state: VigilDurableReviewState.Dismissed,
+      currentCorrection: 'FalseAlarm',
+    });
+    expect(
+      deriveVigilDurableReviewState({
+        ...misleadingLegacyFields,
+        current_correction: 'Identity',
+      }),
+    ).toEqual({
+      state: VigilDurableReviewState.Confirmed,
+      currentCorrection: 'Identity',
+    });
+  });
+
   it('durable_state_unreviewed_when_no_flag', () => {
     expect(deriveVigilDurableReviewState(cowShedRow)).toEqual({
       state: VigilDurableReviewState.Unreviewed,
