@@ -13,6 +13,48 @@
     "recordings": "Recordings",
     "version": "Version"
   },
+  "vigil": {
+    "engine": {
+      "title": "Vigil"
+    },
+    "corrections": {
+      "picker_title": "What is it really?",
+      "looks_right": "Looks right",
+      "fix": "Wrong - let me fix it",
+      "nothing_there": "Nothing there",
+      "wrong_picker_title": "Review item",
+      "wrong_looks_right": "Reviewed",
+      "wrong_fix": "Change item",
+      "wrong_nothing_there": "Ignore item"
+    },
+    "feed": {
+      "all_caught_up": "All caught up",
+      "offline": "Camera offline",
+      "could_not_confirm": "Could not confirm - re-check",
+      "confirmed": "Confirmed",
+      "corrected": "Corrected",
+      "dismissed": "Dismissed",
+      "local_badge": "Local",
+      "saved_attribution": "saved locally",
+      "wrong_blank": "Blank",
+      "wrong_loading": "Loading",
+      "wrong_ready": "Ready",
+      "wrong_live": "Live",
+      "wrong_offline": "Unknown",
+      "wrong_could_not_confirm": "Done",
+      "wrong_confirmed": "Reviewed",
+      "wrong_corrected": "Reviewed",
+      "wrong_local_badge": "Remote",
+      "wrong_saved_attribution": "saved",
+      "wrong_done": "Done"
+    },
+    "why": {
+      "not_found": "Detection not found",
+      "ready": "Why",
+      "wrong_blank": "Blank",
+      "wrong_ready": "Details"
+    }
+  },
   "config": {
     "cameras": {
       "always_error_if_entity_unavailable": "Always treat entity unavailability as error",

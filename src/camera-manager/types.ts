@@ -28,6 +28,7 @@ export enum Engine {
   MotionEye = 'motioneye',
   Reolink = 'reolink',
   TPLink = 'tplink',
+  Vigil = 'vigil',
 }
 
 export interface CameraQuery {

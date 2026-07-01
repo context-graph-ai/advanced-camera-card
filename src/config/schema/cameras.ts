@@ -95,6 +95,7 @@ const ENGINES = [
   'motioneye',
   'reolink',
   'tplink',
+  'vigil',
 ] as const;
 
 export const cameraConfigDefault = {
@@ -119,6 +120,9 @@ export const cameraConfigDefault = {
   },
   reolink: {
     media_resolution: 'low' as const,
+  },
+  vigil: {
+    classes: [] as string[],
   },
   ptz: ptzCameraConfigDefaults,
   triggers: {
@@ -260,6 +264,11 @@ export const cameraConfigSchema = z
           .default(cameraConfigDefault.reolink.media_resolution),
       })
       .default(cameraConfigDefault.reolink),
+    vigil: z
+      .object({
+        classes: z.string().array().default(cameraConfigDefault.vigil.classes),
+      })
+      .default(cameraConfigDefault.vigil),
 
     // Live provider options.
     live_provider: z.enum(LIVE_PROVIDERS).default(cameraConfigDefault.live_provider),

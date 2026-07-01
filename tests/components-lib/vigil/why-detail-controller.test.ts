@@ -1,0 +1,81 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  VigilWhyDetailController,
+  VigilWhyState,
+} from '../../../src/components-lib/vigil/why-detail-controller';
+import { VigilDurableReviewState } from '../../../src/camera-manager/vigil/review-state';
+import { deriveVigilDurableReviewState } from '../../../src/camera-manager/vigil/review-state';
+import { correctedCowRow, whyDetail } from '../../camera-manager/vigil/fixtures';
+import { createHASS } from '../../test-utils';
+import { createVigilControllerHost } from './host';
+
+const createController = (): VigilWhyDetailController =>
+  new VigilWhyDetailController(createVigilControllerHost());
+
+describe('VigilWhyDetailController', () => {
+  it('why_detail_renders_provenance_and_recorded_corrections', async () => {
+    const hass = createHASS();
+    vi.mocked(hass.callWS).mockResolvedValueOnce(whyDetail);
+
+    const detail = await createController().getWhy(hass, 'obs-7f3a');
+
+    expect(hass.callWS).toHaveBeenCalledWith({
+      type: 'vigil/why/get',
+      detection_id: 'obs-7f3a',
+    });
+    expect(detail.camera).toBe('cow_shed');
+    expect(detail.model).toBe('default-detector');
+    expect(detail.threshold).toBe(0.55);
+    expect(detail.decision).toBe('alert');
+    expect(detail.intention).toBe('watch the drive');
+    expect(detail.corrections.map((correction) => correction.label)).toEqual([
+      'cow',
+      'cat',
+    ]);
+  });
+
+  it('why_detail_never_exposes_camera_password_or_rtsp_url', async () => {
+    const hass = createHASS();
+    vi.mocked(hass.callWS).mockResolvedValueOnce({
+      ...whyDetail,
+      camera_url: 'rtsp://user:secret@example.invalid/stream',
+      password: 'secret',
+    });
+
+    const detail = await createController().getWhy(hass, 'obs-7f3a');
+    const renderedViewModel = JSON.stringify(detail);
+
+    expect(renderedViewModel).not.toContain('rtsp://');
+    expect(renderedViewModel).not.toContain('secret');
+  });
+
+  it('precise_wrong_class_vs_false_alarm_type_is_read_from_why_not_feed_row', async () => {
+    const hass = createHASS();
+    vi.mocked(hass.callWS).mockResolvedValueOnce({
+      ...whyDetail,
+      corrections: [
+        {
+          label: null,
+          correction_type: 'FalseAlarm',
+          anchored_detection_id: 'obs-7f3a',
+        },
+      ],
+    });
+
+    const feedState = deriveVigilDurableReviewState(correctedCowRow);
+    const detail = await createController().getWhy(hass, 'obs-7f3a');
+
+    expect(feedState.state).toBe(VigilDurableReviewState.Corrected);
+    expect(detail.preciseCorrectionType).toBe('FalseAlarm');
+  });
+
+  it('unknown_detection_id_to_why_shows_honest_not_found', async () => {
+    const hass = createHASS();
+    vi.mocked(hass.callWS).mockRejectedValueOnce(new Error('ERR_NOT_FOUND'));
+
+    const detail = await createController().getWhy(hass, 'missing');
+
+    expect(detail.state).toBe(VigilWhyState.NotFound);
+    expect(detail.stateLabel).toBe('Detection not found');
+  });
+});

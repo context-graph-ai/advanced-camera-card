@@ -86,6 +86,13 @@ export class CameraManagerEngineFactory {
           options.eventCallback,
         );
         break;
+      case Engine.Vigil:
+        const { VigilCameraManagerEngine } = await import('./vigil/engine-vigil');
+        cameraManagerEngine = new VigilCameraManagerEngine(
+          options.stateWatcher,
+          options.eventCallback,
+        );
+        break;
     }
     return cameraManagerEngine;
   }

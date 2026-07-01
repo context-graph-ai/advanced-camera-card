@@ -52,6 +52,9 @@ describe('config defaults', () => {
         reolink: {
           media_resolution: 'low',
         },
+        vigil: {
+          classes: [],
+        },
         triggers: {
           events: ['events', 'clips', 'snapshots'],
           entities: [],
