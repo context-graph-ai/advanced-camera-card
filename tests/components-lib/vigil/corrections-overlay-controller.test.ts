@@ -197,6 +197,35 @@ describe('VigilCorrectionsOverlayController', () => {
     }
   });
 
+  it('read_back_retries_until_late_server_confirmation_before_couldnt_confirm', async () => {
+    vi.useFakeTimers();
+    try {
+      const hass = createHASS();
+      vi.mocked(hass.callWS)
+        .mockResolvedValueOnce([cowShedRow])
+        .mockResolvedValueOnce([confirmedCowRow]);
+
+      const action = createController().looksRight(hass, cowShedRow);
+
+      expect(hass.callService).toHaveBeenCalledWith('mqtt', 'publish', {
+        topic: 'vigil/commands/correct',
+        payload: expect.any(String),
+      });
+
+      await vi.advanceTimersByTimeAsync(5000);
+      const result = await action;
+
+      expect(hass.callWS).toHaveBeenCalledTimes(2);
+      expect(result.state).toBe(VigilCorrectionActionState.Done);
+      expect(result.rowState).toEqual({
+        state: VigilDurableReviewState.Confirmed,
+        currentCorrection: 'Identity',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('read_back_confirms_loaded_older_row_with_expanded_window', async () => {
     vi.useFakeTimers();
     try {
