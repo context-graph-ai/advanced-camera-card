@@ -64,6 +64,38 @@ describe('VigilCameraManagerEngine', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('default_event_query_returns_vigil_query_for_acc_initial_feed', () => {
+    const cameraIDs = new Set(['camera.cow_shed']);
+
+    expect(
+      createEngine().generateDefaultEventQuery(createStore(), cameraIDs, {
+        limit: 50,
+        hasSnapshot: true,
+      }),
+    ).toEqual([
+      {
+        type: QueryType.Event,
+        cameraIDs,
+        limit: 50,
+        hasSnapshot: true,
+      },
+    ]);
+  });
+
+  it('created_vigil_camera_advertises_event_media_capabilities', async () => {
+    const camera = await createEngine().createCamera(
+      createHASS(),
+      createCameraConfig({
+        id: 'camera.cow_shed',
+        engine: 'vigil',
+        camera_entity: 'camera.ha_vigil_cam_a17',
+      }),
+    );
+
+    expect(camera.getCapabilities()?.has('clips')).toBe(true);
+    expect(camera.getCapabilities()?.has('snapshots')).toBe(true);
+  });
+
   it('gallery_view_model_maps_each_field_and_preserves_server_order', () => {
     const query = createVigilQuery(undefined, { hasSnapshot: true });
     const media = createEngine().generateMediaFromEvents(
@@ -156,6 +188,106 @@ describe('VigilCameraManagerEngine', () => {
     }
   });
 
+  it('feed_maps_server_display_camera_name_to_camera_entity_object_id', () => {
+    const store = createStore([
+      {
+        cameraID: 'camera.lower_gate',
+        config: createCameraConfig({
+          engine: 'vigil',
+          camera_entity: 'camera.lower_gate',
+          title: 'Lower Gate',
+          vigil: { classes: ['person', 'vehicle'] },
+        }),
+      },
+    ]);
+
+    const media = createEngine().generateMediaFromEvents(
+      createHASS(),
+      store,
+      createVigilQuery(['camera.lower_gate'], { hasSnapshot: true }),
+      createVigilResults([{ ...cowShedRow, camera_name: 'lower gate' }]),
+    ) as VigilEventViewMedia[];
+
+    expect(media).toHaveLength(1);
+    expect(media[0].getCameraID()).toBe('camera.lower_gate');
+    expect(media[0].getRow().camera_name).toBe('lower gate');
+  });
+
+  it('feed_does_not_attribute_unmatched_server_camera_to_single_configured_vigil_camera', () => {
+    const media = createEngine().generateMediaFromEvents(
+      createHASS(),
+      createStore([
+        {
+          cameraID: 'camera.cow_shed',
+          config: createCameraConfig({
+            engine: 'vigil',
+            camera_entity: 'camera.ha_vigil_cam_a17',
+            title: 'Operator Cow Shed',
+          }),
+        },
+      ]),
+      createVigilQuery(['camera.cow_shed'], { hasSnapshot: true }),
+      createVigilResults([{ ...cowShedRow, camera_name: 'warehouse_gate' }]),
+    ) as VigilEventViewMedia[];
+
+    expect(media).toEqual([]);
+  });
+
+  it('feed_does_not_match_server_camera_name_against_title_config_id_or_full_entity_id', () => {
+    for (const { cameraID, configID } of [
+      { cameraID: 'operator_config_id', configID: 'operator_config_id' },
+      { cameraID: 'camera.ha_vigil_cam_a17', configID: undefined },
+    ]) {
+      const store = createStore([
+        {
+          cameraID,
+          config: createCameraConfig({
+            engine: 'vigil',
+            ...(configID && { id: configID }),
+            camera_entity: 'camera.ha_vigil_cam_a17',
+            title: 'Operator Cow Shed',
+            vigil: { classes: ['cow', 'goat'] },
+          }),
+        },
+      ]);
+
+      for (const cameraName of [
+        'Operator Cow Shed',
+        'operator_config_id',
+        'camera.ha_vigil_cam_a17',
+      ]) {
+        const media = createEngine().generateMediaFromEvents(
+          createHASS(),
+          store,
+          createVigilQuery([cameraID], { hasSnapshot: true }),
+          createVigilResults([{ ...cowShedRow, camera_name: cameraName }]),
+        ) as VigilEventViewMedia[];
+
+        expect(media).toEqual([]);
+
+        const allCameraMedia = createEngine().generateMediaFromEvents(
+          createHASS(),
+          store,
+          createVigilQuery([], { hasSnapshot: true }),
+          createVigilResults([{ ...cowShedRow, camera_name: cameraName }]),
+        ) as VigilEventViewMedia[];
+
+        expect(allCameraMedia).toHaveLength(1);
+        expect(allCameraMedia[0].getCameraID()).not.toBe(cameraID);
+      }
+
+      const matchedByCameraEntityObjectID = createEngine().generateMediaFromEvents(
+        createHASS(),
+        store,
+        createVigilQuery([cameraID], { hasSnapshot: true }),
+        createVigilResults([{ ...cowShedRow, camera_name: 'ha_vigil_cam_a17' }]),
+      ) as VigilEventViewMedia[];
+
+      expect(matchedByCameraEntityObjectID).toHaveLength(1);
+      expect(matchedByCameraEntityObjectID[0].getCameraID()).toBe(cameraID);
+    }
+  });
+
   it('detection_snapshot_resolves_through_api_vigil_proxy_url', async () => {
     const hass = createHASS();
     vi.mocked(hass.hassUrl).mockImplementation((path) => path);
@@ -186,6 +318,32 @@ describe('VigilCameraManagerEngine', () => {
     expect(signedSource).toBe('/api/vigil/media/snap-1.png?authSig=signed');
   });
 
+  it('event_feed_snapshot_signing_uses_explicit_longer_expiry', async () => {
+    const hass = createHASS();
+    const nestedSnapshotRow = {
+      ...cowShedRow,
+      detector_image_ref: '/media/cow_shed/snap-1.png',
+    };
+    vi.mocked(hass.hassUrl).mockImplementation((path) => path);
+    vi.mocked(hass.callWS)
+      .mockResolvedValueOnce([nestedSnapshotRow])
+      .mockResolvedValueOnce({
+        path: '/api/vigil/media/cow_shed/snap-1.png?authSig=signed',
+      });
+
+    await createEngine().getEvents(
+      hass,
+      createStore(),
+      createVigilQuery(undefined, { limit: 1 }),
+    );
+
+    expect(hass.callWS).toHaveBeenCalledWith({
+      type: 'auth/sign_path',
+      path: '/api/vigil/media/cow_shed/snap-1.png',
+      expires: 3600,
+    });
+  });
+
   it('clip_plays_inline_through_proxy_url', async () => {
     const hass = createHASS();
     vi.mocked(hass.callWS).mockResolvedValueOnce({
@@ -208,11 +366,49 @@ describe('VigilCameraManagerEngine', () => {
     );
   });
 
+  it('clip_content_id_sanitizes_adversarial_ref_before_media_source_resolution', () => {
+    const media = new VigilEventViewMedia(ViewMediaType.Clip, 'cow_shed', {
+      ...cowShedRow,
+      clip_ref: 'rtsp://user:pass@camera-box.invalid/archive/clip-1.mp4?token=secret',
+    });
+
+    expect(media.getContentID()).toBe('media-source://vigil/archive/clip-1.mp4');
+    expect(media.getContentID()).not.toContain('rtsp://');
+    expect(media.getContentID()).not.toContain('user:pass');
+  });
+
   it('no_clip_shows_honest_state_never_broken_player', () => {
     const media = new VigilEventViewMedia(ViewMediaType.Clip, 'cow_shed', noClipRow);
 
     expect(media.hasClip()).toBe(false);
     expect(media.getContentID()).toBeNull();
+  });
+
+  it('clip_query_drops_rows_without_clip_ref', () => {
+    const media = createEngine().generateMediaFromEvents(
+      createHASS(),
+      createStore(),
+      createVigilQuery(undefined, { hasClip: true }),
+      createVigilResults([cowShedRow, noClipRow]),
+    ) as VigilEventViewMedia[];
+
+    expect(media.map((item) => item.getID())).toEqual([cowShedRow.observation_id]);
+    expect(media[0].getMediaType()).toBe(ViewMediaType.Clip);
+    expect(media[0].getContentID()).toBe('media-source://vigil/clip-1.mp4');
+  });
+
+  it('default_event_query_uses_snapshot_for_rows_without_clip_ref', () => {
+    const media = createEngine().generateMediaFromEvents(
+      createHASS(),
+      createStore(),
+      createVigilQuery(undefined),
+      createVigilResults([cowShedRow, noClipRow]),
+    ) as VigilEventViewMedia[];
+
+    expect(media.map((item) => [item.getID(), item.getMediaType()])).toEqual([
+      [cowShedRow.observation_id, ViewMediaType.Clip],
+      [noClipRow.observation_id, ViewMediaType.Snapshot],
+    ]);
   });
 
   it('engine_factory_resolves_vigil_engine_for_engine_vigil_config', async () => {

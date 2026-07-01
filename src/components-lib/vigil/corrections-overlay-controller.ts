@@ -22,6 +22,8 @@ export enum VigilCorrectionActionState {
   PickerOpen = 'picker_open',
 }
 
+const VIGIL_CORRECTION_READBACK_LIMIT = 500;
+
 export interface VigilCorrectionActionResult {
   state: VigilCorrectionActionState;
   label: string;
@@ -66,7 +68,7 @@ export class VigilCorrectionsOverlayController {
     rowID: string;
   } {
     return {
-      title: localize('vigil.corrections.wrong_picker_title'),
+      title: localize('vigil.corrections.picker_title'),
       chips: this.getPickerChips(configuredClasses, row.class_name),
       rowID: row.observation_id,
     };
@@ -74,16 +76,16 @@ export class VigilCorrectionsOverlayController {
 
   public getRepresentativeStrings(): VigilCorrectionsStrings {
     return {
-      pickerTitle: localize('vigil.corrections.wrong_picker_title'),
-      looksRight: localize('vigil.corrections.wrong_looks_right'),
-      wrong: localize('vigil.corrections.wrong_fix'),
-      nothingThere: localize('vigil.corrections.wrong_nothing_there'),
-      offline: localize('vigil.feed.wrong_offline'),
-      couldNotConfirm: localize('vigil.feed.wrong_could_not_confirm'),
-      confirmed: localize('vigil.feed.wrong_confirmed'),
-      corrected: localize('vigil.feed.wrong_corrected'),
-      localBadge: localize('vigil.feed.wrong_local_badge'),
-      savedAttribution: localize('vigil.feed.wrong_saved_attribution'),
+      pickerTitle: localize('vigil.corrections.picker_title'),
+      looksRight: localize('vigil.corrections.looks_right'),
+      wrong: localize('vigil.corrections.fix'),
+      nothingThere: localize('vigil.corrections.nothing_there'),
+      offline: localize('vigil.feed.offline'),
+      couldNotConfirm: localize('vigil.feed.could_not_confirm'),
+      confirmed: localize('vigil.feed.confirmed'),
+      corrected: localize('vigil.feed.corrected'),
+      localBadge: localize('vigil.feed.local_badge'),
+      savedAttribution: localize('vigil.feed.saved_attribution'),
     };
   }
 
@@ -101,9 +103,14 @@ export class VigilCorrectionsOverlayController {
     selected: string;
     needsReviewCount: number;
   } {
+    const needsReviewCount = rows.filter(
+      (row) =>
+        deriveVigilDurableReviewState(row).state ===
+        VigilDurableReviewState.Unreviewed,
+    ).length;
     return {
-      selected: 'all',
-      needsReviewCount: rows.length,
+      selected: 'needs_review',
+      needsReviewCount,
     };
   }
 
@@ -114,8 +121,8 @@ export class VigilCorrectionsOverlayController {
     void _row;
     this._host.requestUpdate();
     return {
-      state: VigilCorrectionActionState.Done,
-      pickerOpen: false,
+      state: VigilCorrectionActionState.PickerOpen,
+      pickerOpen: true,
     };
   }
 
@@ -156,7 +163,10 @@ export class VigilCorrectionsOverlayController {
   public async readBackAfterColdReload(
     hass: HomeAssistant,
   ): Promise<{ rows: { row: VigilEventRow; state: VigilReviewStateViewModel }[] }> {
-    const rows = await hass.callWS<VigilEventRow[]>({ type: 'vigil/events/list' });
+    const rows = await hass.callWS<VigilEventRow[]>({
+      type: 'vigil/events/list',
+      limit: VIGIL_CORRECTION_READBACK_LIMIT,
+    });
     return {
       rows: this.deriveRows(rows ?? []),
     };
@@ -173,19 +183,80 @@ export class VigilCorrectionsOverlayController {
         payload: JSON.stringify(payload),
       });
     } catch {
-      // The scaffold deliberately returns a wrong, defined state rather than
-      // surfacing the failure as an exception.
+      return this._couldNotConfirm(row, [row]);
+    }
+
+    let rows: VigilEventRow[];
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      rows =
+        (await hass.callWS<VigilEventRow[]>({
+          type: 'vigil/events/list',
+          limit: VIGIL_CORRECTION_READBACK_LIMIT,
+        })) ?? [];
+    } catch {
+      return this._couldNotConfirm(row, [row]);
+    }
+
+    const updatedRow =
+      rows.find((candidate) => candidate.observation_id === row.observation_id) ?? row;
+    const rowState = deriveVigilDurableReviewState(updatedRow);
+    if (!this._matchesRequestedCorrection(rowState, payload)) {
+      return this._couldNotConfirm(updatedRow, rows);
     }
 
     this._host.requestUpdate();
     return {
       state: VigilCorrectionActionState.Done,
-      label: localize('vigil.feed.wrong_done'),
-      rowState: {
-        state: VigilDurableReviewState.Reviewed,
-      },
-      rows: [row],
+      label:
+        rowState.state === VigilDurableReviewState.Confirmed
+          ? localize('vigil.feed.confirmed')
+          : rowState.state === VigilDurableReviewState.Dismissed
+            ? localize('vigil.feed.dismissed')
+          : localize('vigil.feed.corrected'),
+      rowState,
+      rows,
       pickerOpen: false,
     };
+  }
+
+  protected _couldNotConfirm(
+    row: VigilEventRow,
+    rows: VigilEventRow[],
+  ): VigilCorrectionActionResult {
+    this._host.requestUpdate();
+    return {
+      state: VigilCorrectionActionState.CouldNotConfirm,
+      label: localize('vigil.feed.could_not_confirm'),
+      rowState: deriveVigilDurableReviewState(row),
+      rows,
+      pickerOpen: false,
+    };
+  }
+
+  protected _matchesRequestedCorrection(
+    rowState: VigilReviewStateViewModel,
+    payload: VigilCorrectionPayload,
+  ): boolean {
+    if (payload.correction_type === 'identity') {
+      return (
+        rowState.state === VigilDurableReviewState.Confirmed &&
+        rowState.currentCorrection === 'Identity'
+      );
+    }
+    if (payload.correction_type === 'wrong_class') {
+      return (
+        rowState.state === VigilDurableReviewState.Corrected &&
+        rowState.currentCorrection === 'WrongClass' &&
+        rowState.toLabel === payload.label
+      );
+    }
+    if (payload.correction_type === 'false_alarm') {
+      return (
+        rowState.state === VigilDurableReviewState.Dismissed &&
+        rowState.currentCorrection === 'FalseAlarm'
+      );
+    }
+    return false;
   }
 }

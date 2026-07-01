@@ -21,6 +21,7 @@
       "picker_title": "What is it really?",
       "looks_right": "Looks right",
       "fix": "Wrong - let me fix it",
+      "other": "Other...",
       "nothing_there": "Nothing there",
       "wrong_picker_title": "Review item",
       "wrong_looks_right": "Reviewed",
@@ -29,6 +30,7 @@
     },
     "feed": {
       "all_caught_up": "All caught up",
+      "error": "Could not load detections",
       "offline": "Camera offline",
       "could_not_confirm": "Could not confirm - re-check",
       "confirmed": "Confirmed",
@@ -49,6 +51,7 @@
       "wrong_done": "Done"
     },
     "why": {
+      "blank": "Could not load details",
       "not_found": "Detection not found",
       "ready": "Why",
       "wrong_blank": "Blank",

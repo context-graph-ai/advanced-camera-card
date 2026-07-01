@@ -71,11 +71,40 @@ describe('VigilWhyDetailController', () => {
 
   it('unknown_detection_id_to_why_shows_honest_not_found', async () => {
     const hass = createHASS();
-    vi.mocked(hass.callWS).mockRejectedValueOnce(new Error('ERR_NOT_FOUND'));
+    vi.mocked(hass.callWS).mockRejectedValueOnce({
+      code: 'not_found',
+      message: 'unknown detection',
+    });
 
     const detail = await createController().getWhy(hass, 'missing');
 
     expect(detail.state).toBe(VigilWhyState.NotFound);
     expect(detail.stateLabel).toBe('Detection not found');
+  });
+
+  it('malformed_detection_id_to_why_shows_honest_not_found', async () => {
+    const hass = createHASS();
+    vi.mocked(hass.callWS).mockRejectedValueOnce({
+      code: 'invalid_format',
+      message: 'invalid detection id',
+    });
+
+    const detail = await createController().getWhy(hass, '../bad');
+
+    expect(detail.state).toBe(VigilWhyState.NotFound);
+    expect(detail.stateLabel).toBe('Detection not found');
+  });
+
+  it('upstream_why_failure_stays_blank_not_not_found', async () => {
+    const hass = createHASS();
+    vi.mocked(hass.callWS).mockRejectedValueOnce({
+      code: 'upstream_unavailable',
+      message: 'upstream unavailable or timed out',
+    });
+
+    const detail = await createController().getWhy(hass, 'obs-7f3a');
+
+    expect(detail.state).toBe(VigilWhyState.Blank);
+    expect(detail.stateLabel).toBe('Could not load details');
   });
 });

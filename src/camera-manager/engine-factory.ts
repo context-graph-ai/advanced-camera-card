@@ -112,6 +112,8 @@ export class CameraManagerEngineFactory {
       engine = Engine.Reolink;
     } else if (cameraConfig.engine === 'tplink') {
       engine = Engine.TPLink;
+    } else if (cameraConfig.engine === 'vigil') {
+      engine = Engine.Vigil;
     } else {
       const cameraEntity = getCameraEntityFromConfig(cameraConfig);
 

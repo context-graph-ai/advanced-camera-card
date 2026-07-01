@@ -30,6 +30,7 @@ import { CameraManagerEngineFactory } from './engine-factory.js';
 import { CameraManagerEngine } from './engine.js';
 import { CameraInitializationError } from './error.js';
 import { CameraManagerReadOnlyConfigStore, CameraManagerStore } from './store.js';
+import { VigilEventViewMedia } from './vigil/media.js';
 import {
   CameraEndpoints,
   CameraEndpointsContext,
@@ -491,12 +492,15 @@ export class CameraManager {
           delete newChunkQuery.start;
         }
       }
-      newChunkQuery.limit = chunkSize;
-
-      extendedQueries.push({
+      const extendedQuery = {
         ...query,
         limit: (query.limit ?? 0) + chunkSize,
-      });
+      };
+      newChunkQuery.limit = this._isVigilOnlyQuery(query)
+        ? extendedQuery.limit
+        : chunkSize;
+
+      extendedQueries.push(extendedQuery);
       newChunkQueries.push(newChunkQuery);
     }
 
@@ -508,11 +512,17 @@ export class CameraManager {
       return null;
     }
 
-    const outputMedia = sortItems(results.concat(newChunkMedia));
+    const preserveServerOrder = this._shouldPreserveServerOrder(results, newChunkMedia);
+    const outputMedia = preserveServerOrder
+      ? this._uniqueByIDPreservingOrder(newChunkMedia)
+      : sortItems(results.concat(newChunkMedia));
 
     // If the media did not _ACTUALLY_ get longer, there is no new media despite
     // the increased limit, so just return null.
-    if (outputMedia.length === results.length) {
+    if (
+      outputMedia.length === results.length &&
+      (!preserveServerOrder || this._mediaIDsMatch(outputMedia, results))
+    ) {
       return null;
     }
 
@@ -718,6 +728,8 @@ export class CameraManager {
   ): ViewMedia[] {
     const mediaArray: ViewMedia[] = [];
     const hass = this._api.getHASSManager().getHASS();
+    let hasVigilMedia = false;
+    let hasNonVigilMedia = false;
 
     if (!hass) {
       return mediaArray;
@@ -740,12 +752,69 @@ export class CameraManager {
         ) {
           media = engine.generateMediaFromRecordings(hass, this._store, query, result);
         }
-        if (media) {
+        if (media?.length) {
+          if (result.engine === Engine.Vigil) {
+            hasVigilMedia = true;
+          } else {
+            hasNonVigilMedia = true;
+          }
           mediaArray.push(...media);
         }
       }
     }
-    return sortItems(mediaArray);
+    return this._shouldPreserveServerOrder(
+      mediaArray,
+      undefined,
+      hasVigilMedia && !hasNonVigilMedia,
+    )
+      ? mediaArray
+      : sortItems(mediaArray);
+  }
+
+  protected _shouldPreserveServerOrder(
+    media: ViewItem[],
+    newMedia?: ViewItem[],
+    conversionPreservesServerOrder?: boolean,
+  ): boolean {
+    const allMedia = newMedia ? media.concat(newMedia) : media;
+    if (!allMedia.length) {
+      return false;
+    }
+    return (
+      conversionPreservesServerOrder ??
+      allMedia.every((item) => item instanceof VigilEventViewMedia)
+    );
+  }
+
+  protected _uniqueByIDPreservingOrder<T extends ViewItem>(media: T[]): T[] {
+    const seenIDs = new Set<string>();
+    return media.filter((item) => {
+      const id = item.getID();
+      if (!id) {
+        return true;
+      }
+      if (seenIDs.has(id)) {
+        return false;
+      }
+      seenIDs.add(id);
+      return true;
+    });
+  }
+
+  protected _mediaIDsMatch(a: ViewItem[], b: ViewItem[]): boolean {
+    return (
+      a.length === b.length &&
+      a.every((item, index) => item.getID() === b[index]?.getID())
+    );
+  }
+
+  protected _isVigilOnlyQuery(query: CameraQuery): boolean {
+    const engines = this._store.getEnginesForCameraIDs(query.cameraIDs);
+    return (
+      !!engines &&
+      engines.size === 1 &&
+      [...engines.keys()][0].getEngineType() === Engine.Vigil
+    );
   }
 
   public getCameraEndpoints(

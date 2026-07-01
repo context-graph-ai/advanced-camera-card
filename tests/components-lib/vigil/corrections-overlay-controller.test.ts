@@ -121,6 +121,7 @@ describe('VigilCorrectionsOverlayController', () => {
 
       expect(hass.callWS).toHaveBeenCalledWith({
         type: 'vigil/events/list',
+        limit: 500,
       });
       expect(result.rowState).toEqual({
         state: VigilDurableReviewState.Confirmed,
@@ -129,6 +130,41 @@ describe('VigilCorrectionsOverlayController', () => {
       expect(createController().deriveRowState(confirmedCowRow).state).toBe(
         VigilDurableReviewState.Confirmed,
       );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('nothing_there_read_back_confirms_dismissed_false_alarm', async () => {
+    vi.useFakeTimers();
+    try {
+      const hass = createHASS();
+      const falseAlarmCowRow = {
+        ...cowShedRow,
+        correction_recorded: true,
+        current_correction: 'FalseAlarm' as const,
+      };
+      vi.mocked(hass.callWS).mockResolvedValue([falseAlarmCowRow]);
+
+      const action = createController().nothingThere(hass, cowShedRow);
+
+      expect(publishedPayload(hass)).toEqual({
+        detection_id: 'obs-7f3a',
+        correction_type: 'false_alarm',
+      });
+
+      await vi.advanceTimersByTimeAsync(5000);
+      const result = await action;
+
+      expect(hass.callWS).toHaveBeenCalledWith({
+        type: 'vigil/events/list',
+        limit: 500,
+      });
+      expect(result.state).toBe(VigilCorrectionActionState.Done);
+      expect(result.rowState).toEqual({
+        state: VigilDurableReviewState.Dismissed,
+        currentCorrection: 'FalseAlarm',
+      });
     } finally {
       vi.useRealTimers();
     }
@@ -150,9 +186,41 @@ describe('VigilCorrectionsOverlayController', () => {
       await vi.advanceTimersByTimeAsync(5000);
       const result = await action;
 
-      expect(hass.callWS).toHaveBeenCalledWith({ type: 'vigil/events/list' });
+      expect(hass.callWS).toHaveBeenCalledWith({
+        type: 'vigil/events/list',
+        limit: 500,
+      });
       expect(result.state).toBe(VigilCorrectionActionState.CouldNotConfirm);
       expect(result.rowState.state).not.toBe(VigilDurableReviewState.Confirmed);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('read_back_confirms_loaded_older_row_with_expanded_window', async () => {
+    vi.useFakeTimers();
+    try {
+      const hass = createHASS();
+      const leadingRows = Array.from({ length: 120 }, (_, index) => ({
+        ...serverOrderedRows[index % serverOrderedRows.length],
+        observation_id: `visible-before-${index}`,
+      }));
+      vi.mocked(hass.callWS).mockResolvedValue([...leadingRows, confirmedCowRow]);
+
+      const action = createController().looksRight(hass, cowShedRow);
+
+      await vi.advanceTimersByTimeAsync(5000);
+      const result = await action;
+
+      expect(hass.callWS).toHaveBeenCalledWith({
+        type: 'vigil/events/list',
+        limit: 500,
+      });
+      expect(result.state).toBe(VigilCorrectionActionState.Done);
+      expect(result.rowState).toEqual({
+        state: VigilDurableReviewState.Confirmed,
+        currentCorrection: 'Identity',
+      });
     } finally {
       vi.useRealTimers();
     }
@@ -245,6 +313,7 @@ describe('VigilCorrectionsOverlayController', () => {
       });
       expect(hass.callWS).toHaveBeenCalledWith({
         type: 'vigil/events/list',
+        limit: 500,
       });
       expect(vi.mocked(hass.callWS).mock.calls.length).toBeGreaterThanOrEqual(2);
 
@@ -254,7 +323,10 @@ describe('VigilCorrectionsOverlayController', () => {
 
       const freshReload = await freshController.readBackAfterColdReload(freshHass);
 
-      expect(freshHass.callWS).toHaveBeenCalledWith({ type: 'vigil/events/list' });
+      expect(freshHass.callWS).toHaveBeenCalledWith({
+        type: 'vigil/events/list',
+        limit: 500,
+      });
       expect(freshReload.rows[0].state).toEqual({
         state: VigilDurableReviewState.Corrected,
         fromLabel: 'person',

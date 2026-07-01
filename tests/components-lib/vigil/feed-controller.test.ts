@@ -38,6 +38,22 @@ describe('VigilFeedController', () => {
     });
   });
 
+  it('live_tile_maps_server_display_name_to_home_assistant_camera_entity', () => {
+    const controller = createController();
+
+    expect(
+      controller.getLiveTile(
+        createHASS({
+          'camera.lower_gate': createStateEntity({ state: 'streaming' }),
+        }),
+        'lower gate',
+      ),
+    ).toEqual({
+      state: 'live',
+      label: 'Live',
+    });
+  });
+
   it('feed_upstream_failure_shows_honest_error_not_blank_feed', async () => {
     const hass = createHASS();
     vi.mocked(hass.callWS).mockRejectedValueOnce(new Error('upstream_unavailable'));

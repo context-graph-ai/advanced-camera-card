@@ -6,6 +6,7 @@ import {
   QueryType,
   RecordingQuery,
 } from '../../../src/camera-manager/types';
+import { VigilEventViewMedia } from '../../../src/camera-manager/vigil/media';
 import { ViewManagerEpoch } from '../../../src/card-controller/view/types';
 import { ViewManager } from '../../../src/card-controller/view/view-manager';
 import {
@@ -25,6 +26,8 @@ import {
   createView,
   TestViewMedia,
 } from '../../test-utils';
+import { cowShedRow } from '../../camera-manager/vigil/fixtures';
+import { ViewMediaType } from '../../../src/view/item';
 
 // @vitest-environment jsdom
 describe('MediaGalleryController', () => {
@@ -60,6 +63,27 @@ describe('MediaGalleryController', () => {
       const controller = new MediaGalleryController(createLitElement());
       controller.setMediaFromView(newView);
       expect(controller.getMedia()).toEqual([media_2, media_1]);
+    });
+
+    it('vigil_media_preserves_server_newest_first_order', () => {
+      const media_1 = new VigilEventViewMedia(ViewMediaType.Snapshot, 'vigil', {
+        ...cowShedRow,
+        observation_id: 'newest',
+        observed_at: '2026-07-01T08:20:00Z',
+      });
+      const media_2 = new VigilEventViewMedia(ViewMediaType.Snapshot, 'vigil', {
+        ...cowShedRow,
+        observation_id: 'older',
+        observed_at: '2026-07-01T08:10:00Z',
+      });
+      const newView = createView({
+        queryResults: new QueryResults({ results: [media_1, media_2] }),
+      });
+      const controller = new MediaGalleryController(createLitElement());
+
+      controller.setMediaFromView(newView);
+
+      expect(controller.getMedia()).toEqual([media_1, media_2]);
     });
 
     it('should update media when query results change', () => {
@@ -422,6 +446,36 @@ describe('MediaGalleryController', () => {
       const newQueryResults = vi.mocked(viewManager.setViewByParameters).mock
         .lastCall?.[0]?.params?.queryResults;
       expect(newQueryResults?.getSelectedResult()).toEqual(media[1]);
+    });
+
+    it('vigil_media_click_selects_the_displayed_detection', () => {
+      const media = [
+        new VigilEventViewMedia(ViewMediaType.Snapshot, 'vigil', {
+          ...cowShedRow,
+          observation_id: 'newest',
+          observed_at: '2026-07-01T08:20:00Z',
+        }),
+        new VigilEventViewMedia(ViewMediaType.Snapshot, 'vigil', {
+          ...cowShedRow,
+          observation_id: 'older',
+          observed_at: '2026-07-01T08:10:00Z',
+        }),
+      ];
+      const view = createView({
+        queryResults: new QueryResults({ results: media, selectedIndex: 0 }),
+      });
+
+      const controller = new MediaGalleryController(createLitElement());
+      controller.setMediaFromView(view);
+
+      const viewManager = mock<ViewManager>();
+      viewManager.getView.mockReturnValue(view);
+
+      controller.itemClickHandler(viewManager, 0, new Event('click'));
+
+      const newQueryResults = vi.mocked(viewManager.setViewByParameters).mock
+        .lastCall?.[0]?.params?.queryResults;
+      expect(newQueryResults?.getSelectedResult()).toEqual(media[0]);
     });
   });
 });

@@ -1,0 +1,218 @@
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+import '../../../src/components/viewer/provider';
+import { VigilEventViewMedia } from '../../../src/camera-manager/vigil/media';
+import { viewerConfigSchema } from '../../../src/config/schema/viewer';
+import { QueryType } from '../../../src/camera-manager/types';
+import { ViewMediaType } from '../../../src/view/item';
+import { EventMediaQuery } from '../../../src/view/query';
+import { View } from '../../../src/view/view';
+import { cowShedRow, noClipRow } from '../../camera-manager/vigil/fixtures';
+import {
+  createCameraConfig,
+  createCameraManager,
+  createHASS,
+  createStore,
+  IntersectionObserverMock,
+} from '../../test-utils';
+import { AdvancedCameraCardViewerProvider } from '../../../src/components/viewer/provider';
+
+// @vitest-environment jsdom
+describe('AdvancedCameraCardViewerProvider Vigil rendering', () => {
+  beforeAll(() => {
+    vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
+  });
+
+  afterAll(() => {
+    vi.unstubAllGlobals();
+  });
+
+  afterEach(() => {
+    document.body.replaceChildren();
+    vi.clearAllMocks();
+  });
+
+  const createProvider = (
+    media: VigilEventViewMedia,
+    cameraID = media.getCameraID() ?? 'camera.cow_shed',
+  ): AdvancedCameraCardViewerProvider => {
+    const provider = document.createElement(
+      'advanced-camera-card-viewer-provider',
+    ) as AdvancedCameraCardViewerProvider;
+    provider.hass = createHASS();
+    provider.viewerConfig = viewerConfigSchema.parse({
+      lazy_load: false,
+      zoomable: false,
+    });
+    provider.media = media;
+    provider.cameraManager = createCameraManager(
+      createStore([
+        {
+          cameraID,
+          config: createCameraConfig({
+            engine: 'vigil',
+            vigil: { classes: ['cow', 'goat'] },
+          }),
+        },
+      ]),
+    );
+    (
+      provider as unknown as {
+        _lazyLoadController: { setConfiguration: (lazyLoad: boolean) => void };
+      }
+    )._lazyLoadController.setConfiguration(false);
+    return provider;
+  };
+
+  const templateText = (value: unknown): string => {
+    if (!value || typeof value !== 'object') {
+      return '';
+    }
+    const template = value as {
+      strings?: Iterable<string>;
+      values?: readonly unknown[];
+    };
+    const strings =
+      template.strings && typeof template.strings[Symbol.iterator] === 'function'
+        ? [...template.strings]
+        : [];
+    const values =
+      template.values && typeof template.values[Symbol.iterator] === 'function'
+        ? [...template.values]
+        : [];
+    return [
+      ...strings,
+      ...values.map((item) => templateText(item)),
+    ].join('');
+  };
+
+  const createEventViewManagerEpoch = () => {
+    const setViewByParametersWithExistingQuery = vi.fn();
+    return {
+      epoch: {
+        manager: {
+          getView: vi.fn(
+            () =>
+              new View({
+                view: 'snapshots',
+                camera: 'camera.cow_shed',
+                query: new EventMediaQuery([
+                  {
+                    type: QueryType.Event,
+                    cameraIDs: new Set(['camera.cow_shed']),
+                    hasSnapshot: true,
+                  },
+                ]),
+              }),
+          ),
+          setViewByParametersWithExistingQuery,
+        },
+      },
+      setViewByParametersWithExistingQuery,
+    };
+  };
+
+  it('unmatched_server_camera_does_not_inherit_single_vigil_card_camera_config', () => {
+    const media = new VigilEventViewMedia(
+      ViewMediaType.Snapshot,
+      'warehouse_gate',
+      { ...cowShedRow, camera_name: 'warehouse_gate' },
+      '/api/vigil/media/snap-1.png?authSig=signed',
+    );
+
+    const provider = createProvider(media, 'camera.cow_shed');
+    const cameraConfig = (
+      provider as unknown as {
+        _getRelevantCameraConfig: () => { vigil: { classes: string[] } } | null;
+      }
+    )._getRelevantCameraConfig();
+
+    expect(cameraConfig).toBeNull();
+  });
+
+  it('snapshot_signing_failure_keeps_review_overlay_visible_with_media_error', () => {
+    const media = new VigilEventViewMedia(
+      ViewMediaType.Snapshot,
+      'camera.cow_shed',
+      cowShedRow,
+      null,
+    );
+
+    const provider = createProvider(media);
+    const rendered = (
+      provider as unknown as {
+        render: () => unknown;
+        _isVigilSnapshotSigningFailure: () => boolean;
+      }
+    ).render();
+    const text = templateText(rendered);
+
+    expect(
+      (
+        provider as unknown as {
+          _isVigilSnapshotSigningFailure: () => boolean;
+        }
+      )._isVigilSnapshotSigningFailure(),
+    ).toBe(true);
+    expect(text).toContain('advanced-camera-card-message');
+    expect(text).toContain('advanced-camera-card-vigil-overlay');
+    expect(text).not.toContain('advanced-camera-card-progress-indicator');
+  });
+
+  it('missing_clip_keeps_review_overlay_visible_with_media_error', () => {
+    const media = new VigilEventViewMedia(
+      ViewMediaType.Clip,
+      'camera.cow_shed',
+      noClipRow,
+      null,
+    );
+
+    const provider = createProvider(media);
+    const rendered = (
+      provider as unknown as {
+        render: () => unknown;
+        _isVigilMissingMedia: () => boolean;
+      }
+    ).render();
+    const text = templateText(rendered);
+
+    expect(
+      (
+        provider as unknown as {
+          _isVigilMissingMedia: () => boolean;
+        }
+      )._isVigilMissingMedia(),
+    ).toBe(true);
+    expect(text).toContain('advanced-camera-card-message');
+    expect(text).toContain('advanced-camera-card-vigil-overlay');
+    expect(text).not.toContain('advanced-camera-card-progress-indicator');
+  });
+
+  it('no_clip_vigil_snapshot_does_not_switch_to_unrelated_clip', async () => {
+    const media = new VigilEventViewMedia(
+      ViewMediaType.Snapshot,
+      'camera.cow_shed',
+      noClipRow,
+      '/api/vigil/media/snap-1.png?authSig=signed',
+    );
+    const provider = createProvider(media);
+    const { epoch, setViewByParametersWithExistingQuery } =
+      createEventViewManagerEpoch();
+    provider.viewManagerEpoch = epoch as typeof provider.viewManagerEpoch;
+
+    await (
+      provider as unknown as {
+        _switchToRelatedClipView: () => Promise<void>;
+      }
+    )._switchToRelatedClipView();
+
+    expect(setViewByParametersWithExistingQuery).not.toHaveBeenCalled();
+  });
+});

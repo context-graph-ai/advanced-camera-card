@@ -1,6 +1,7 @@
 import { LitElement } from 'lit';
 import {
   deriveVigilDurableReviewState,
+  VigilDurableReviewState,
   VigilReviewStateViewModel,
 } from '../../camera-manager/vigil/review-state';
 import { VigilEventRow } from '../../camera-manager/vigil/types';
@@ -29,6 +30,14 @@ export interface VigilFeedViewModel {
   needsReviewCount: number;
 }
 
+const normalizeHomeAssistantObjectID = (value: string): string =>
+  value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, '_')
+    .replace(/^_+|_+$/gu, '')
+    .replace(/_+/gu, '_');
+
 export class VigilFeedController {
   protected _host: LitElement;
 
@@ -41,31 +50,44 @@ export class VigilFeedController {
     try {
       rows = (await hass.callWS<VigilEventRow[]>({ type: 'vigil/events/list' })) ?? [];
     } catch {
-      return this._blankFeed();
-    }
-
-    if (!rows.length) {
       return {
-        state: VigilFeedState.Loading,
-        stateLabel: localize('vigil.feed.wrong_loading'),
+        state: VigilFeedState.Error,
+        stateLabel: localize('vigil.feed.error'),
         rows: [],
-        selectedFilter: 'all',
+        selectedFilter: 'needs_review',
         needsReviewCount: 0,
       };
     }
 
+    if (!rows.length) {
+      return {
+        state: VigilFeedState.Empty,
+        stateLabel: localize('vigil.feed.all_caught_up'),
+        rows: [],
+        selectedFilter: 'needs_review',
+        needsReviewCount: 0,
+      };
+    }
+
+    const viewRows = rows.map((row) => {
+      const liveTile = this.getLiveTile(hass, row.camera_name);
+      return {
+        row,
+        review: deriveVigilDurableReviewState(row),
+        liveState: liveTile.state,
+        liveLabel: liveTile.label,
+      };
+    });
+
     this._host.requestUpdate();
     return {
       state: VigilFeedState.Ready,
-      stateLabel: localize('vigil.feed.wrong_ready'),
-      rows: rows.map((row) => ({
-        row,
-        review: deriveVigilDurableReviewState(row),
-        liveState: 'live',
-        liveLabel: localize('vigil.feed.wrong_live'),
-      })),
-      selectedFilter: 'all',
-      needsReviewCount: rows.length,
+      stateLabel: '',
+      rows: viewRows,
+      selectedFilter: 'needs_review',
+      needsReviewCount: viewRows.filter(
+        (row) => row.review.state === VigilDurableReviewState.Unreviewed,
+      ).length,
     };
   }
 
@@ -73,21 +95,16 @@ export class VigilFeedController {
     state: 'live' | 'offline' | 'blank';
     label: string;
   } {
-    const entity = hass.states?.[`camera.${cameraSlug}`];
-    void entity;
+    const entity = hass.states?.[`camera.${normalizeHomeAssistantObjectID(cameraSlug)}`];
+    if (!entity || entity.state === 'unavailable' || entity.state === 'offline') {
+      return {
+        state: 'offline',
+        label: localize('vigil.feed.offline'),
+      };
+    }
     return {
       state: 'live',
-      label: localize('vigil.feed.wrong_live'),
-    };
-  }
-
-  protected _blankFeed(): VigilFeedViewModel {
-    return {
-      state: VigilFeedState.Empty,
-      stateLabel: localize('vigil.feed.wrong_blank'),
-      rows: [],
-      selectedFilter: 'all',
-      needsReviewCount: 0,
+      label: localize('common.live'),
     };
   }
 }

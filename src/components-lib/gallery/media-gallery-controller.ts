@@ -6,6 +6,7 @@ import {
 } from '../../card-controller/view/types';
 import { THUMBNAIL_WIDTH_DEFAULT } from '../../config/schema/common/controls/thumbnails';
 import { MediaGalleryThumbnailsConfig } from '../../config/schema/media-gallery';
+import { VigilEventViewMedia } from '../../camera-manager/vigil/media';
 import { stopEventFromActivatingCardWideActions } from '../../utils/action';
 import { errorToConsole } from '../../utils/basic';
 import { ViewItem } from '../../view/item';
@@ -21,6 +22,7 @@ export const MEDIA_GALLERY_THUMBNAIL_DETAILS_WIDTH_MIN = 300;
 export class MediaGalleryController {
   private _host: HTMLElement;
   private _media: ViewItem[] | null = null;
+  private _mediaPreservesQueryOrder = false;
 
   public constructor(host: HTMLElement) {
     this._host = host;
@@ -34,6 +36,7 @@ export class MediaGalleryController {
     const newResults = newView?.queryResults?.getResults() ?? null;
     if (newResults === null) {
       this._media = null;
+      this._mediaPreservesQueryOrder = false;
       return;
     }
 
@@ -42,7 +45,12 @@ export class MediaGalleryController {
       // results place the most recent media at the end for use in the viewer).
       // This is copied to a new array to avoid reversing the query results in
       // place.
-      this._media = [...newResults].reverse();
+      this._mediaPreservesQueryOrder = newResults.every(
+        (item) => item instanceof VigilEventViewMedia,
+      );
+      this._media = this._mediaPreservesQueryOrder
+        ? [...newResults]
+        : [...newResults].reverse();
     }
   }
 
@@ -148,7 +156,9 @@ export class MediaGalleryController {
         queryResults: view.queryResults?.clone().selectIndex(
           // Media in the gallery is reversed vs the queryResults (see
           // note above).
-          this._media.length - reversedIndex - 1,
+          this._mediaPreservesQueryOrder
+            ? reversedIndex
+            : this._media.length - reversedIndex - 1,
         ),
       },
     });

@@ -10,6 +10,7 @@ import {
   CameraQueryClassifier,
   QueryResultClassifier,
 } from '../../src/camera-manager/manager.js';
+import { VigilEventViewMedia } from '../../src/camera-manager/vigil/media.js';
 import {
   CameraEvent,
   CameraManagerCameraMetadata,
@@ -26,7 +27,7 @@ import { sortItems } from '../../src/card-controller/view/sort.js';
 import { CameraConfig } from '../../src/config/schema/cameras.js';
 import { HomeAssistant } from '../../src/ha/types.js';
 import { Endpoint, PTZMovementType } from '../../src/types.js';
-import { ViewFolder, ViewItem, ViewMedia } from '../../src/view/item.js';
+import { ViewFolder, ViewItem, ViewMedia, ViewMediaType } from '../../src/view/item.js';
 import { ViewItemCapabilities } from '../../src/view/types.js';
 import {
   TestViewMedia,
@@ -37,8 +38,10 @@ import {
   createFolder,
   createHASS,
   createInitializedCamera,
+  createStore,
   generateViewMediaArray,
 } from '../test-utils.js';
+import { cowShedRow } from './vigil/fixtures.js';
 
 describe('QueryClassifier', async () => {
   it('should classify event query', async () => {
@@ -550,6 +553,7 @@ describe('CameraManager', async () => {
         expect(await manager.getMediaMetadata()).toEqual(metadata);
       },
     );
+
   });
 
   describe('should get events', () => {
@@ -656,6 +660,110 @@ describe('CameraManager', async () => {
       engine.generateMediaFromEvents.mockReturnValue(media);
 
       expect(await manager.executeMediaQueries([baseEventQuery])).toEqual(media);
+    });
+
+    it('vigil_events_preserve_server_order_through_manager', async () => {
+      const api = createCardAPI();
+      const hass = createHASS();
+      vi.mocked(api.getHASSManager().getHASS).mockReturnValue(hass);
+
+      const engine = mock<CameraManagerEngine>();
+      vi.mocked(engine.getEngineType).mockReturnValue(Engine.Vigil);
+
+      const manager = createCameraManager(api, engine, [
+        {
+          config: createCameraConfig({
+            id: 'id',
+            camera_entity: 'camera.ha_vigil_cam_a17',
+            engine: 'vigil',
+          }),
+          engineType: Engine.Vigil,
+        },
+      ]);
+      expect(await manager.initializeCamerasFromConfig()).toBeTruthy();
+
+      const results = new Map([
+        [baseEventQuery, { ...baseEventQueryResults, engine: Engine.Vigil }],
+      ]);
+      engine.getEvents.mockResolvedValue(results);
+      const mediaNewestFirst = [
+        new TestViewMedia({
+          id: 'newest',
+          startTime: new Date('2026-07-01T08:20:00Z'),
+        }),
+        new TestViewMedia({
+          id: 'oldest',
+          startTime: new Date('2026-07-01T08:10:00Z'),
+        }),
+      ];
+      engine.generateMediaFromEvents.mockReturnValue(mediaNewestFirst);
+
+      expect(await manager.executeMediaQueries([baseEventQuery])).toEqual(
+        mediaNewestFirst,
+      );
+    });
+
+    it('vigil_events_preserve_server_order_when_non_vigil_query_returns_empty', () => {
+      const api = createCardAPI();
+      vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
+
+      const vigilEngine = mock<CameraManagerEngine>();
+      vi.mocked(vigilEngine.getEngineType).mockReturnValue(Engine.Vigil);
+      const genericEngine = mock<CameraManagerEngine>();
+      vi.mocked(genericEngine.getEngineType).mockReturnValue(Engine.Generic);
+      const manager = new CameraManager(api, {
+        store: createStore([
+          {
+            cameraID: 'vigil',
+            engine: vigilEngine,
+            config: createCameraConfig({
+              id: 'vigil',
+              camera_entity: 'camera.ha_vigil_cam_a17',
+              engine: 'vigil',
+            }),
+          },
+          {
+            cameraID: 'generic',
+            engine: genericEngine,
+            config: createCameraConfig({
+              id: 'generic',
+              camera_entity: 'camera.generic',
+              engine: 'generic',
+            }),
+          },
+        ]),
+      });
+
+      const mediaNewestFirst = [
+        new TestViewMedia({
+          id: 'newest',
+          startTime: new Date('2026-07-01T08:20:00Z'),
+        }),
+        new TestViewMedia({
+          id: 'oldest',
+          startTime: new Date('2026-07-01T08:10:00Z'),
+        }),
+      ];
+      vigilEngine.generateMediaFromEvents.mockReturnValue(mediaNewestFirst);
+      genericEngine.generateMediaFromEvents.mockReturnValue([]);
+
+      const converted = (
+        manager as unknown as {
+          _convertQueryResultsToMedia: (
+            results: Map<EventQuery, EventQueryResults>,
+          ) => ViewMedia[];
+        }
+      )._convertQueryResultsToMedia(
+        new Map([
+          [baseEventQuery, { ...baseEventQueryResults, engine: Engine.Vigil }],
+          [
+            { ...baseEventQuery, cameraIDs: new Set(['generic']) },
+            baseEventQueryResults,
+          ],
+        ]),
+      );
+
+      expect(converted).toEqual(mediaNewestFirst);
     });
 
     it('no converted media', async () => {
@@ -881,6 +989,79 @@ describe('CameraManager', async () => {
         }
       },
     );
+
+    it('vigil_extension_uses_refreshed_server_page_order', async () => {
+      const api = createCardAPI();
+      const hass = createHASS();
+      vi.mocked(api.getHASSManager().getHASS).mockReturnValue(hass);
+
+      const engine = mock<CameraManagerEngine>();
+      vi.mocked(engine.getEngineType).mockReturnValue(Engine.Vigil);
+      const manager = createCameraManager(api, engine, [
+        {
+          config: createCameraConfig({
+            id: 'vigil',
+            camera_entity: 'camera.ha_vigil_cam_a17',
+            engine: 'vigil',
+          }),
+          engineType: Engine.Vigil,
+        },
+      ]);
+      expect(await manager.initializeCamerasFromConfig()).toBeTruthy();
+
+      const firstPage = [
+        new VigilEventViewMedia(ViewMediaType.Snapshot, 'vigil', {
+          ...cowShedRow,
+          observation_id: 'newest',
+          observed_at: '2026-07-01T08:20:00Z',
+        }),
+      ];
+      const insertedServerRow = new VigilEventViewMedia(ViewMediaType.Snapshot, 'vigil', {
+        ...cowShedRow,
+        observation_id: 'inserted-server-row',
+        observed_at: '2026-07-01T08:25:00Z',
+      });
+      const refreshedNewest = new VigilEventViewMedia(ViewMediaType.Snapshot, 'vigil', {
+        ...cowShedRow,
+        observation_id: 'newest',
+        observed_at: '2026-07-01T08:20:00Z',
+      });
+      const olderServerRow = new VigilEventViewMedia(ViewMediaType.Snapshot, 'vigil', {
+        ...cowShedRow,
+        observation_id: 'older',
+        observed_at: '2026-07-01T08:10:00Z',
+      });
+      const nextPage = [
+        insertedServerRow,
+        refreshedNewest,
+        olderServerRow,
+      ];
+      const vigilEventQuery = {
+        ...baseEventQuery,
+        cameraIDs: new Set(['vigil']),
+        limit: 50,
+      };
+      engine.getEvents.mockResolvedValue(
+        new Map([[vigilEventQuery, { ...baseEventQueryResults, engine: Engine.Vigil }]]),
+      );
+      engine.generateMediaFromEvents.mockReturnValue(nextPage);
+
+      expect(
+        await manager.extendMediaQueries([vigilEventQuery], firstPage, 'earlier'),
+      ).toEqual({
+        queries: [{ ...vigilEventQuery, limit: 100 }],
+        results: [insertedServerRow, refreshedNewest, olderServerRow],
+      });
+      expect(engine.getEvents).toHaveBeenCalledWith(
+        hass,
+        expect.anything(),
+        expect.objectContaining({
+          end: firstPage[0].getStartTime(),
+          limit: 100,
+        }),
+        undefined,
+      );
+    });
   });
 
   describe('should get media download path', () => {

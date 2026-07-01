@@ -27,6 +27,7 @@ export interface VigilEventQueryResults extends EventQueryResults {
   type: QueryResultsType.Event;
   engine: Engine.Vigil;
   events: VigilEventRow[];
+  signedSnapshotURLs?: Map<string, string | null>;
 }
 
 export interface VigilCorrectionRecord {
@@ -36,12 +37,16 @@ export interface VigilCorrectionRecord {
 }
 
 export interface VigilWhyDetail {
-  camera: string;
+  camera?: string;
+  camera_name?: string;
   site: string;
-  model: string;
+  model?: string;
+  model_id?: string;
   threshold: number;
-  decision: string;
-  intention: string;
+  decision?: string;
+  decision_id?: string;
+  intention?: string;
+  intention_description?: string;
   corrections: VigilCorrectionRecord[];
   [key: string]: unknown;
 }

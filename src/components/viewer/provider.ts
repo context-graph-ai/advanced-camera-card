@@ -28,12 +28,16 @@ import viewerProviderStyle from '../../scss/viewer-provider.scss';
 import { MediaPlayer, MediaPlayerController, MediaPlayerElement } from '../../types.js';
 import { errorToConsole } from '../../utils/basic.js';
 import { ViewItemClassifier } from '../../view/item-classifier.js';
-import { VideoContentType, ViewMedia } from '../../view/item.js';
+import { VideoContentType, ViewMedia, ViewMediaType } from '../../view/item.js';
 import { QueryClassifier } from '../../view/query-classifier.js';
+import { VigilEventViewMedia } from '../../camera-manager/vigil/media.js';
 import '../image-player.js';
+import { renderMessage } from '../message.js';
 import { renderProgressIndicator } from '../progress-indicator.js';
 import '../video-player.js';
+import '../vigil/overlay.js';
 import './../media-dimensions-container';
+import { localize } from '../../localize/localize.js';
 
 @customElement('advanced-camera-card-viewer-provider')
 export class AdvancedCameraCardViewerProvider extends LitElement implements MediaPlayer {
@@ -85,6 +89,7 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
       // If this specific media item has no clip, then do nothing (even if all
       // the other media items do).
       !ViewItemClassifier.isEvent(this.media) ||
+      (this.media instanceof VigilEventViewMedia && !this.media.hasClip()) ||
       !QueryClassifier.isEventQuery(view.query)
     ) {
       return;
@@ -114,13 +119,24 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
   }
 
   protected async _setURL(): Promise<void> {
-    const mediaContentID = this.media?.getContentID();
     if (
       !this.media ||
-      !mediaContentID ||
       !this.hass ||
       !this._lazyLoadController?.isLoaded()
     ) {
+      return;
+    }
+
+    if (
+      this.media instanceof VigilEventViewMedia &&
+      this.media.getMediaType() === ViewMediaType.Snapshot
+    ) {
+      this._url = this.media.getSignedSnapshotURL();
+      return;
+    }
+
+    const mediaContentID = this.media.getContentID();
+    if (!mediaContentID) {
       return;
     }
 
@@ -202,26 +218,41 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
 
   private _getRelevantCameraConfig(): CameraConfig | null {
     const cameraID = this.media?.getCameraID();
-    return cameraID
-      ? this.cameraManager?.getStore().getCameraConfig(cameraID) ?? null
-      : null;
+    const store = this.cameraManager?.getStore();
+    return cameraID ? store?.getCameraConfig(cameraID) ?? null : null;
+  }
+
+  private _isVigilSnapshotSigningFailure(): boolean {
+    return (
+      this.media instanceof VigilEventViewMedia &&
+      this.media.getMediaType() === ViewMediaType.Snapshot &&
+      !this._url
+    );
+  }
+
+  private _isVigilMissingMedia(): boolean {
+    return (
+      this.media instanceof VigilEventViewMedia &&
+      this.media.getMediaType() === ViewMediaType.Clip &&
+      !this.media.getContentID()
+    );
   }
 
   protected _renderContainer(template: TemplateResult): TemplateResult {
     if (!this.media) {
       return template;
     }
-    const cameraID = this.media.getCameraID();
     const mediaID = this.media.getID() ?? undefined;
-    const cameraConfig = cameraID
-      ? this.cameraManager?.getStore().getCameraConfig(cameraID) ?? null
-      : null;
+    const cameraConfig = this._getRelevantCameraConfig();
     const view = this.viewManagerEpoch?.manager.getView();
 
     const intermediateTemplate = html` <advanced-camera-card-media-dimensions-container
       .dimensionsConfig=${this._getRelevantCameraConfig()?.dimensions}
     >
-      ${template}
+      <div style="position: relative; display: block; width: 100%; height: 100%;">
+        ${template}
+        ${this._renderVigilOverlay()}
+      </div>
     </advanced-camera-card-media-dimensions-container>`;
 
     return html`
@@ -255,6 +286,24 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
     `;
   }
 
+  protected _renderVigilOverlay(): TemplateResult | void {
+    if (
+      !this.hass ||
+      !this.media ||
+      !(this.media instanceof VigilEventViewMedia)
+    ) {
+      return;
+    }
+
+    const cameraConfig = this._getRelevantCameraConfig();
+
+    return html`<advanced-camera-card-vigil-overlay
+      .hass=${this.hass}
+      .row=${this.media.getRow()}
+      .configuredClasses=${cameraConfig?.vigil.classes ?? []}
+    ></advanced-camera-card-vigil-overlay>`;
+  }
+
   protected render(): TemplateResult | void {
     if (
       !this._lazyLoadController?.isLoaded() ||
@@ -263,6 +312,24 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
       !this.viewerConfig
     ) {
       return;
+    }
+
+    if (this._isVigilSnapshotSigningFailure()) {
+      return this._renderContainer(
+        renderMessage({
+          type: 'error',
+          message: localize('error.failed_sign'),
+        }),
+      );
+    }
+
+    if (this._isVigilMissingMedia()) {
+      return this._renderContainer(
+        renderMessage({
+          type: 'error',
+          message: localize('error.awaiting_media'),
+        }),
+      );
     }
 
     if (!this._url) {

@@ -4,15 +4,22 @@ import {
   ViewMedia,
   ViewMediaType,
 } from '../../view/item';
-import { getVigilSnapshotEndpoint } from './url';
+import { getVigilMediaIdentifier, getVigilSnapshotEndpoint } from './url';
 import { VigilEventRow } from './types';
 
 export class VigilEventViewMedia extends ViewMedia implements EventViewMedia {
   protected _row: VigilEventRow;
+  protected _signedSnapshotURL: string | null | undefined;
 
-  constructor(mediaType: ViewMediaType, cameraID: string, row: VigilEventRow) {
+  constructor(
+    mediaType: ViewMediaType,
+    cameraID: string,
+    row: VigilEventRow,
+    signedSnapshotURL?: string | null,
+  ) {
     super(mediaType, { cameraID });
     this._row = row;
+    this._signedSnapshotURL = signedSnapshotURL;
   }
 
   public getRow(): VigilEventRow {
@@ -43,7 +50,11 @@ export class VigilEventViewMedia extends ViewMedia implements EventViewMedia {
     if (this.getMediaType() !== ViewMediaType.Clip) {
       return null;
     }
-    return this._row.clip_ref ?? '';
+    const clipRef = this._row.clip_ref?.trim();
+    if (!clipRef) {
+      return null;
+    }
+    return `media-source://vigil/${getVigilMediaIdentifier(clipRef)}`;
   }
 
   public getTitle(): string | null {
@@ -51,7 +62,16 @@ export class VigilEventViewMedia extends ViewMedia implements EventViewMedia {
   }
 
   public getThumbnail(): string | null {
+    // undefined means no async signing result was supplied; null means signing was
+    // attempted and failed, so do not render an unauthenticated proxy URL.
+    if (this._signedSnapshotURL !== undefined) {
+      return this._signedSnapshotURL;
+    }
     return getVigilSnapshotEndpoint(this._row.detector_image_ref);
+  }
+
+  public getSignedSnapshotURL(): string | null {
+    return this._signedSnapshotURL ?? null;
   }
 
   public getWhat(): string[] | null {
@@ -59,7 +79,7 @@ export class VigilEventViewMedia extends ViewMedia implements EventViewMedia {
   }
 
   public getWhere(): string[] | null {
-    return null;
+    return this._row.zone ? [this._row.zone] : null;
   }
 
   public getScore(): number | null {
@@ -76,10 +96,10 @@ export class VigilEventViewMedia extends ViewMedia implements EventViewMedia {
   }
 
   public getSnapshotEndpoint(): string | null {
-    return this.getThumbnail();
+    return getVigilSnapshotEndpoint(this._row.detector_image_ref);
   }
 
   public hasClip(): boolean {
-    return true;
+    return !!this._row.clip_ref?.trim();
   }
 }

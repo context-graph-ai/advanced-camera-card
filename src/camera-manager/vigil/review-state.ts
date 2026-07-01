@@ -15,39 +15,80 @@ export interface VigilReviewStateViewModel {
   currentCorrection?: string | null;
 }
 
+type DurableRow = Pick<
+  VigilEventRow,
+  | 'class_name'
+  | 'confirmed'
+  | 'correction_recorded'
+  | 'corrected_label'
+  | 'current_correction'
+>;
+
 export const deriveVigilDurableReviewState = (
-  _row: Pick<
-    VigilEventRow,
-    | 'class_name'
-    | 'confirmed'
-    | 'correction_recorded'
-    | 'corrected_label'
-    | 'current_correction'
-  >,
+  row: DurableRow,
 ): VigilReviewStateViewModel => {
-  void _row;
+  if (row.current_correction === 'Identity') {
+    return {
+      state: VigilDurableReviewState.Confirmed,
+      currentCorrection: 'Identity',
+    };
+  }
+
+  if (row.current_correction === 'WrongClass') {
+    return {
+      state: VigilDurableReviewState.Corrected,
+      fromLabel: row.class_name,
+      toLabel: row.corrected_label,
+      currentCorrection: 'WrongClass',
+    };
+  }
+
+  if (row.current_correction === 'FalseAlarm') {
+    return {
+      state: VigilDurableReviewState.Dismissed,
+      currentCorrection: 'FalseAlarm',
+    };
+  }
+
   return {
-    state: VigilDurableReviewState.Reviewed,
+    state: VigilDurableReviewState.Unreviewed,
   };
 };
 
 export const deriveVigilOptimisticReviewState = (
-  _correctionType: string,
-  _fromLabel?: string,
-  _toLabel?: string,
+  correctionType: string,
+  fromLabel?: string,
+  toLabel?: string,
 ): VigilReviewStateViewModel => {
-  void _correctionType;
-  void _fromLabel;
-  void _toLabel;
+  if (correctionType === 'identity') {
+    return {
+      state: VigilDurableReviewState.Confirmed,
+    };
+  }
+
+  if (correctionType === 'wrong_class') {
+    return {
+      state: VigilDurableReviewState.Corrected,
+      fromLabel,
+      toLabel,
+    };
+  }
+
+  if (correctionType === 'false_alarm') {
+    return {
+      state: VigilDurableReviewState.Dismissed,
+      fromLabel,
+    };
+  }
+
   return {
-    state: VigilDurableReviewState.Reviewed,
+    state: VigilDurableReviewState.Unreviewed,
   };
 };
 
 export const getVigilCorrectionChips = (
   configuredClasses: string[],
-  _currentClass: string,
+  currentClass: string,
 ): string[] => {
-  void _currentClass;
-  return [...configuredClasses];
+  return configuredClasses.filter((configuredClass) => configuredClass !== currentClass);
 };
