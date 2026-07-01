@@ -28,51 +28,96 @@ const publishedPayload = (hass: ReturnType<typeof createHASS>): Record<string, u
 
 describe('VigilCorrectionsOverlayController', () => {
   it('looks_right_publishes_exact_identity_confirmed_message', async () => {
-    const hass = createHASS();
-    await createController().looksRight(hass, cowShedRow);
+    vi.useFakeTimers();
+    try {
+      const hass = createHASS();
+      vi.mocked(hass.callWS).mockResolvedValue([confirmedCowRow]);
+      const action = createController().looksRight(hass, cowShedRow);
 
-    expect(hass.callService).toHaveBeenCalledWith('mqtt', 'publish', {
-      topic: 'vigil/commands/correct',
-      payload: expect.any(String),
-    });
-    expect(publishedPayload(hass)).toEqual({
-      detection_id: 'obs-7f3a',
-      correction_type: 'identity',
-      label: 'confirmed',
-    });
+      expect(hass.callService).toHaveBeenCalledWith('mqtt', 'publish', {
+        topic: 'vigil/commands/correct',
+        payload: expect.any(String),
+      });
+      expect(publishedPayload(hass)).toEqual({
+        detection_id: 'obs-7f3a',
+        correction_type: 'identity',
+        label: 'confirmed',
+      });
+      await vi.advanceTimersByTimeAsync(5000);
+      await action;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('wrong_class_known_chip_publishes_exact_wrong_class_message', async () => {
-    const hass = createHASS();
-    await createController().correctToKnownClass(hass, cowShedRow, 'cow');
+    vi.useFakeTimers();
+    try {
+      const hass = createHASS();
+      vi.mocked(hass.callWS).mockResolvedValue([correctedCowRow]);
+      const action = createController().correctToKnownClass(hass, cowShedRow, 'cow');
 
-    expect(publishedPayload(hass)).toEqual({
-      detection_id: 'obs-7f3a',
-      correction_type: 'wrong_class',
-      label: 'cow',
-    });
+      expect(publishedPayload(hass)).toEqual({
+        detection_id: 'obs-7f3a',
+        correction_type: 'wrong_class',
+        label: 'cow',
+      });
+      await vi.advanceTimersByTimeAsync(5000);
+      await action;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('wrong_class_other_freetext_publishes_typed_label_message', async () => {
-    const hass = createHASS();
-    await createController().correctToOther(hass, cowShedRow, 'tractor');
+    vi.useFakeTimers();
+    try {
+      const hass = createHASS();
+      vi.mocked(hass.callWS).mockResolvedValue([
+        {
+          ...cowShedRow,
+          correction_recorded: true,
+          current_correction: 'WrongClass',
+          corrected_label: 'tractor',
+        },
+      ]);
+      const action = createController().correctToOther(hass, cowShedRow, 'tractor');
 
-    expect(publishedPayload(hass)).toEqual({
-      detection_id: 'obs-7f3a',
-      correction_type: 'wrong_class',
-      label: 'tractor',
-    });
+      expect(publishedPayload(hass)).toEqual({
+        detection_id: 'obs-7f3a',
+        correction_type: 'wrong_class',
+        label: 'tractor',
+      });
+      await vi.advanceTimersByTimeAsync(5000);
+      await action;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('nothing_there_publishes_false_alarm_message_with_no_label', async () => {
-    const hass = createHASS();
-    await createController().nothingThere(hass, cowShedRow);
+    vi.useFakeTimers();
+    try {
+      const hass = createHASS();
+      vi.mocked(hass.callWS).mockResolvedValue([
+        {
+          ...cowShedRow,
+          correction_recorded: true,
+          current_correction: 'FalseAlarm',
+        },
+      ]);
+      const action = createController().nothingThere(hass, cowShedRow);
 
-    expect(publishedPayload(hass)).toEqual({
-      detection_id: 'obs-7f3a',
-      correction_type: 'false_alarm',
-    });
-    expect(Object.hasOwn(publishedPayload(hass), 'label')).toBe(false);
+      expect(publishedPayload(hass)).toEqual({
+        detection_id: 'obs-7f3a',
+        correction_type: 'false_alarm',
+      });
+      expect(Object.hasOwn(publishedPayload(hass), 'label')).toBe(false);
+      await vi.advanceTimersByTimeAsync(5000);
+      await action;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('chips_render_configured_class_set_minus_current_class', () => {

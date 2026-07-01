@@ -23,6 +23,8 @@ export enum VigilCorrectionActionState {
 }
 
 const VIGIL_CORRECTION_READBACK_LIMIT = 500;
+const VIGIL_CORRECTION_READBACK_ATTEMPTS = 5;
+const VIGIL_CORRECTION_READBACK_INTERVAL_MS = 1000;
 
 export interface VigilCorrectionActionResult {
   state: VigilCorrectionActionState;
@@ -186,38 +188,45 @@ export class VigilCorrectionsOverlayController {
       return this._couldNotConfirm(row, [row]);
     }
 
-    let rows: VigilEventRow[];
-    try {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      rows =
-        (await hass.callWS<VigilEventRow[]>({
-          type: 'vigil/events/list',
-          limit: VIGIL_CORRECTION_READBACK_LIMIT,
-        })) ?? [];
-    } catch {
-      return this._couldNotConfirm(row, [row]);
+    let latestRows = [row];
+    let latestRow = row;
+    let latestRowState = deriveVigilDurableReviewState(row);
+    for (let attempt = 0; attempt < VIGIL_CORRECTION_READBACK_ATTEMPTS; attempt++) {
+      try {
+        await new Promise((resolve) =>
+          setTimeout(resolve, VIGIL_CORRECTION_READBACK_INTERVAL_MS),
+        );
+        const rows =
+          (await hass.callWS<VigilEventRow[]>({
+            type: 'vigil/events/list',
+            limit: VIGIL_CORRECTION_READBACK_LIMIT,
+          })) ?? [];
+        latestRows = rows;
+        latestRow =
+          rows.find((candidate) => candidate.observation_id === row.observation_id) ??
+          row;
+        latestRowState = deriveVigilDurableReviewState(latestRow);
+        if (this._matchesRequestedCorrection(latestRowState, payload)) {
+          this._host.requestUpdate();
+          return {
+            state: VigilCorrectionActionState.Done,
+            label:
+              latestRowState.state === VigilDurableReviewState.Confirmed
+                ? localize('vigil.feed.confirmed')
+                : latestRowState.state === VigilDurableReviewState.Dismissed
+                  ? localize('vigil.feed.dismissed')
+                  : localize('vigil.feed.corrected'),
+            rowState: latestRowState,
+            rows: latestRows,
+            pickerOpen: false,
+          };
+        }
+      } catch {
+        continue;
+      }
     }
 
-    const updatedRow =
-      rows.find((candidate) => candidate.observation_id === row.observation_id) ?? row;
-    const rowState = deriveVigilDurableReviewState(updatedRow);
-    if (!this._matchesRequestedCorrection(rowState, payload)) {
-      return this._couldNotConfirm(updatedRow, rows);
-    }
-
-    this._host.requestUpdate();
-    return {
-      state: VigilCorrectionActionState.Done,
-      label:
-        rowState.state === VigilDurableReviewState.Confirmed
-          ? localize('vigil.feed.confirmed')
-          : rowState.state === VigilDurableReviewState.Dismissed
-            ? localize('vigil.feed.dismissed')
-          : localize('vigil.feed.corrected'),
-      rowState,
-      rows,
-      pickerOpen: false,
-    };
+    return this._couldNotConfirm(latestRow, latestRows);
   }
 
   protected _couldNotConfirm(
