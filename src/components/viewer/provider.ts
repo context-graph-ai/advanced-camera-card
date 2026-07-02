@@ -246,47 +246,47 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
     const cameraConfig = this._getRelevantCameraConfig();
     const view = this.viewManagerEpoch?.manager.getView();
 
-    const intermediateTemplate = html` <advanced-camera-card-media-dimensions-container
+    const mediaTemplate = html` <advanced-camera-card-media-dimensions-container
       .dimensionsConfig=${this._getRelevantCameraConfig()?.dimensions}
     >
-      <div style="position: relative; display: block; width: 100%; height: 100%;">
-        ${template}
-        ${this._renderVigilOverlay()}
-      </div>
+      <div class="viewer-provider__media">${template}</div>
     </advanced-camera-card-media-dimensions-container>`;
 
-    return html`
-      ${this.viewerConfig?.zoomable
-        ? html`<advanced-camera-card-zoomer
-            .defaultSettings=${guard([cameraConfig?.dimensions?.layout], () =>
-              cameraConfig?.dimensions?.layout
-                ? {
-                    pan: cameraConfig.dimensions.layout.pan,
-                    zoom: cameraConfig.dimensions.layout.zoom,
-                  }
-                : undefined,
+    const playerTemplate = this.viewerConfig?.zoomable
+      ? html`<advanced-camera-card-zoomer
+          .defaultSettings=${guard([cameraConfig?.dimensions?.layout], () =>
+            cameraConfig?.dimensions?.layout
+              ? {
+                  pan: cameraConfig.dimensions.layout.pan,
+                  zoom: cameraConfig.dimensions.layout.zoom,
+                }
+              : undefined,
+          )}
+          .settings=${mediaID ? view?.context?.zoom?.[mediaID]?.requested : undefined}
+          @advanced-camera-card:zoom:zoomed=${async () =>
+            (await this.getMediaPlayerController())?.setControls(false)}
+          @advanced-camera-card:zoom:unzoomed=${async () =>
+            (await this.getMediaPlayerController())?.setControls()}
+          @advanced-camera-card:zoom:change=${(
+            ev: CustomEvent<ZoomSettingsObserved>,
+          ) =>
+            handleZoomSettingsObservedEvent(
+              ev,
+              this.viewManagerEpoch?.manager,
+              mediaID,
             )}
-            .settings=${mediaID ? view?.context?.zoom?.[mediaID]?.requested : undefined}
-            @advanced-camera-card:zoom:zoomed=${async () =>
-              (await this.getMediaPlayerController())?.setControls(false)}
-            @advanced-camera-card:zoom:unzoomed=${async () =>
-              (await this.getMediaPlayerController())?.setControls()}
-            @advanced-camera-card:zoom:change=${(
-              ev: CustomEvent<ZoomSettingsObserved>,
-            ) =>
-              handleZoomSettingsObservedEvent(
-                ev,
-                this.viewManagerEpoch?.manager,
-                mediaID,
-              )}
-          >
-            ${intermediateTemplate}
-          </advanced-camera-card-zoomer>`
-        : intermediateTemplate}
-    `;
+        >
+          ${mediaTemplate}
+        </advanced-camera-card-zoomer>`
+      : mediaTemplate;
+    const reviewPanel = this._renderVigilReviewPanel();
+
+    return reviewPanel
+      ? html`<div class="vigil-review-layout">${playerTemplate}${reviewPanel}</div>`
+      : playerTemplate;
   }
 
-  protected _renderVigilOverlay(): TemplateResult | void {
+  protected _renderVigilReviewPanel(): TemplateResult | void {
     if (
       !this.hass ||
       !this.media ||
@@ -297,13 +297,15 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
 
     const cameraConfig = this._getRelevantCameraConfig();
 
-    return html`<advanced-camera-card-vigil-overlay
-      .hass=${this.hass}
-      .row=${this.media.getRow()}
-      .configuredClasses=${cameraConfig?.vigil.classes ?? []}
-      .viewManagerEpoch=${this.viewManagerEpoch}
-      .cameraID=${this.media.getCameraID()}
-    ></advanced-camera-card-vigil-overlay>`;
+    return html`<div class="vigil-review-panel">
+      <advanced-camera-card-vigil-overlay
+        .hass=${this.hass}
+        .row=${this.media.getRow()}
+        .configuredClasses=${cameraConfig?.vigil.classes ?? []}
+        .viewManagerEpoch=${this.viewManagerEpoch}
+        .cameraID=${this.media.getCameraID()}
+      ></advanced-camera-card-vigil-overlay>
+    </div>`;
   }
 
   protected render(): TemplateResult | void {

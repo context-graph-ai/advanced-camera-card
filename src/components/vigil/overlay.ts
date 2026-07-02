@@ -350,25 +350,14 @@ export class AdvancedCameraCardVigilOverlay extends LitElement {
   static get styles(): CSSResultGroup {
     return css`
       :host {
-        position: absolute;
-        left: 12px;
-        right: 12px;
-        bottom: 12px;
-        z-index: 2;
-        pointer-events: none;
+        display: block;
+        width: 100%;
       }
 
       .vigil-overlay {
-        display: flex;
-        flex-wrap: wrap;
+        display: grid;
         gap: 8px;
-        align-items: center;
-        padding: 8px;
-        border-radius: 8px;
         color: var(--primary-text-color);
-        background: var(--card-background-color);
-        box-shadow: var(--ha-card-box-shadow, 0 2px 8px rgb(0 0 0 / 30%));
-        pointer-events: auto;
       }
 
       .vigil-overlay__status,
@@ -378,6 +367,10 @@ export class AdvancedCameraCardVigilOverlay extends LitElement {
         flex-wrap: wrap;
         gap: 6px;
         align-items: center;
+      }
+
+      .vigil-overlay__status:empty {
+        display: none;
       }
 
       .vigil-overlay__button,
