@@ -306,7 +306,15 @@ const main = async () => {
     cdp = new CDP(target.webSocketDebuggerUrl);
     await cdp.open();
     await cdp.send('Runtime.enable');
+    await cdp.send('Network.enable');
+    await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
     await cdp.send('Page.enable');
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1280,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
     await cdp.send('Page.navigate', { url: targetURL });
     await waitFor(cdp, 'dashboard load', async () => {
       await runtime(cdp, pageHelpers);
@@ -315,12 +323,10 @@ const main = async () => {
     });
 
     await runtime(cdp, pageHelpers);
-    const initial = await runtime(cdp, 'window.__vigilSmoke.snapshot()');
-    if (!initial.feedStrips) {
-      throw new Error(
-        'Dashboard loaded, but the Vigil detection strip is not visible. Check authentication and card resource version.',
-      );
-    }
+    await waitFor(cdp, 'Vigil detection strip', async () => {
+      const state = await runtime(cdp, 'window.__vigilSmoke.snapshot()');
+      return state.feedStrips > 0;
+    });
     await capture(cdp, '01-live');
 
     await waitFor(cdp, 'detection thumbnail', async () => {
