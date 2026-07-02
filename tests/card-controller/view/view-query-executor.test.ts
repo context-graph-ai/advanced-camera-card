@@ -11,7 +11,15 @@ import {
 } from '../../../src/view/query';
 import { QueryResults } from '../../../src/view/query-results';
 import { View } from '../../../src/view/view';
-import { createCardAPI, createView } from '../../test-utils';
+import {
+  createCameraConfig,
+  createCameraManager,
+  createCapabilities,
+  createCardAPI,
+  createConfig,
+  createStore,
+  createView,
+} from '../../test-utils';
 import { createPopulatedAPI } from './test-utils';
 
 describe('ViewQueryExecutor', () => {
@@ -222,6 +230,53 @@ describe('ViewQueryExecutor', () => {
           view: 'live',
           camera: 'camera.office',
         });
+
+        const modifiers = await viewQueryExecutor.getNewQueryModifiers(view);
+        applyViewModifiers(view, modifiers);
+
+        expect(view?.query).toBeNull();
+        expect(view?.queryResults).toBeNull();
+        expect(executor.executeDefaultEventQuery).not.toHaveBeenCalled();
+        expect(executor.executeDefaultRecordingQuery).not.toHaveBeenCalled();
+        expect(executor.executeFolderQuery).not.toHaveBeenCalled();
+      });
+
+      it('should not auto-fetch Vigil media for live thumbnails', async () => {
+        const api = createCardAPI();
+        vi.mocked(api.getCameraManager).mockReturnValue(
+          createCameraManager(
+            createStore([
+              {
+                cameraID: 'camera.office',
+                config: createCameraConfig({
+                  engine: 'vigil',
+                  camera_entity: 'camera.office',
+                }),
+                capabilities: createCapabilities({
+                  live: true,
+                  snapshots: true,
+                  clips: true,
+                }),
+              },
+            ]),
+          ),
+        );
+        vi.mocked(api.getConfigManager().getConfig).mockReturnValue(
+          createConfig({
+            live: {
+              controls: {
+                thumbnails: {
+                  mode: 'below',
+                  media_type: 'events',
+                  events_media_type: 'snapshots',
+                },
+              },
+            },
+          }),
+        );
+        const executor = mock<QueryExecutor>();
+        const viewQueryExecutor = new ViewQueryExecutor(api, executor);
+        const view = createView({ view: 'live', camera: 'camera.office' });
 
         const modifiers = await viewQueryExecutor.getNewQueryModifiers(view);
         applyViewModifiers(view, modifiers);
