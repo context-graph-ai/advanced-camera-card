@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import '../../../src/components/vigil/overlay';
 import { VigilDurableReviewState } from '../../../src/camera-manager/vigil/review-state';
 import { AdvancedCameraCardVigilOverlay } from '../../../src/components/vigil/overlay';
+import { EventMediaQuery } from '../../../src/view/query';
+import { ViewMediaType } from '../../../src/view/item';
 import {
   confirmedCowRow,
   correctedCowRow,
@@ -309,5 +311,94 @@ describe('AdvancedCameraCardVigilOverlay', () => {
         queryResults: null,
       },
     });
+  });
+
+  it('clip_action_opens_the_selected_detection_clip_from_review', () => {
+    const overlay = document.createElement(
+      'advanced-camera-card-vigil-overlay',
+    ) as AdvancedCameraCardVigilOverlay;
+    overlay.row = cowShedRow;
+    const setViewByParameters = vi.fn();
+    (
+      overlay as unknown as {
+        cameraID: string;
+        viewManagerEpoch: {
+          manager: { setViewByParameters: typeof setViewByParameters };
+        };
+      }
+    ).cameraID = 'camera.cow_shed';
+    (
+      overlay as unknown as {
+        viewManagerEpoch: {
+          manager: { setViewByParameters: typeof setViewByParameters };
+        };
+      }
+    ).viewManagerEpoch = {
+      manager: { setViewByParameters },
+    };
+
+    (
+      overlay as unknown as {
+        _showClip: () => void;
+      }
+    )._showClip();
+
+    const call = setViewByParameters.mock.calls[0]?.[0];
+    expect(call?.params?.view).toBe('media');
+    expect(call?.params?.camera).toBe('camera.cow_shed');
+    expect(call?.params?.query).toBeInstanceOf(EventMediaQuery);
+    expect(call?.params?.query.getQuery()[0]).toMatchObject({
+      hasClip: true,
+      type: 'event',
+    });
+    const selected = call?.params?.queryResults.getSelectedResult();
+    expect(selected?.getMediaType()).toBe(ViewMediaType.Clip);
+    expect(selected?.getID()).toBe(cowShedRow.observation_id);
+  });
+
+  it('why_action_toggles_detail_closed_on_second_click', async () => {
+    const overlay = document.createElement(
+      'advanced-camera-card-vigil-overlay',
+    ) as AdvancedCameraCardVigilOverlay;
+    overlay.hass = {} as AdvancedCameraCardVigilOverlay['hass'];
+    overlay.row = cowShedRow;
+    const getWhy = vi.fn().mockResolvedValue({
+      state: 'ready',
+      stateLabel: 'Why',
+      renderedText: '{"camera":"cow_shed"}',
+    });
+    (
+      overlay as unknown as {
+        _whyController: { getWhy: typeof getWhy };
+      }
+    )._whyController = { getWhy };
+
+    await (
+      overlay as unknown as {
+        _showWhy: () => Promise<void>;
+      }
+    )._showWhy();
+    expect(
+      (
+        overlay as unknown as {
+          _renderWhy: () => unknown;
+        }
+      )._renderWhy(),
+    ).not.toBe(nothing);
+
+    await (
+      overlay as unknown as {
+        _showWhy: () => Promise<void>;
+      }
+    )._showWhy();
+
+    expect(getWhy).toHaveBeenCalledTimes(1);
+    expect(
+      (
+        overlay as unknown as {
+          _renderWhy: () => unknown;
+        }
+      )._renderWhy(),
+    ).toBe(nothing);
   });
 });
