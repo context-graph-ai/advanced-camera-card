@@ -228,24 +228,39 @@ const main = async () => {
   const chrome = await launchChrome();
   let cdp;
   try {
-    const target = await openTarget(haOrigin);
+    const target = await openTarget('about:blank');
     cdp = new CDP(target.webSocketDebuggerUrl);
     await cdp.open();
     await cdp.send('Runtime.enable');
     await cdp.send('Page.enable');
+    await cdp.send('DOMStorage.enable');
     await cdp.send('Page.navigate', { url: haOrigin });
-    await delay(500);
-    await runtime(
-      cdp,
-      `localStorage.setItem('hassTokens', ${JSON.stringify(JSON.stringify(tokens))}); location.href = ${JSON.stringify(dashboardURL)}; true;`,
-    );
     await delay(1000);
+    await cdp.send('DOMStorage.setDOMStorageItem', {
+      storageId: {
+        securityOrigin: haOrigin,
+        isLocalStorage: true,
+      },
+      key: 'hassTokens',
+      value: JSON.stringify(tokens),
+    });
     const stored = await runtime(
       cdp,
-      `Boolean(localStorage.getItem('hassTokens')) && location.href.startsWith(${JSON.stringify(haOrigin)})`,
+      `Boolean(localStorage.getItem('hassTokens'))`,
     );
     if (!stored) {
       throw new Error('Chrome profile did not retain Home Assistant tokens.');
+    }
+    await cdp.send('Page.navigate', { url: dashboardURL });
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const href = await runtime(cdp, 'location.href');
+      if (href === dashboardURL || href === `${dashboardURL}/`) {
+        break;
+      }
+      if (href.includes('/auth/') && attempt > 20) {
+        throw new Error(`Home Assistant still redirected to login: ${href}`);
+      }
+      await delay(500);
     }
     console.log(`Home Assistant browser profile authenticated: ${CHROME_USER_DATA_DIR}`);
     console.log(`Opened: ${dashboardURL}`);

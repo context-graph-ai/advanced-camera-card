@@ -7,6 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 const HA_URL = process.env.HA_URL ?? 'http://192.168.95.249:8123';
+const HA_USERNAME = process.env.HA_USERNAME ?? 'vigil';
+const HA_PASSWORD = process.env.HA_PASSWORD;
 const DASHBOARD_PATH =
   process.env.VIGIL_DASHBOARD_PATH ?? '/dashboard-vigil-cams/top-gate';
 const CHROME_BIN = process.env.CHROME_BIN ?? '/usr/local/bin/google-chrome';
@@ -18,10 +20,13 @@ const HEADLESS = process.env.CHROME_HEADLESS !== '0';
 const SCREENSHOT_DIR = process.env.SCREENSHOT_DIR ?? '';
 
 const targetURL = new URL(DASHBOARD_PATH, HA_URL).toString();
+const haOrigin = new URL(HA_URL).origin;
+const clientID = `${haOrigin}/`;
+const redirectURI = `${targetURL}?auth_callback=1`;
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const requestJSON = (url, options = {}) =>
+const requestJSON = (url, options = {}, body = undefined) =>
   new Promise((resolve, reject) => {
     const req = http.request(url, options, (res) => {
       let body = '';
@@ -42,8 +47,77 @@ const requestJSON = (url, options = {}) =>
       });
     });
     req.on('error', reject);
+    if (body) {
+      req.write(body);
+    }
     req.end();
   });
+
+const requestJSONBody = async (url, payload) => {
+  const body = JSON.stringify(payload);
+  return requestJSON(
+    url,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(body),
+      },
+    },
+    body,
+  );
+};
+
+const requestForm = async (url, payload) => {
+  const body = new URLSearchParams(payload).toString();
+  return requestJSON(
+    url,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Content-Length': Buffer.byteLength(body),
+      },
+    },
+    body,
+  );
+};
+
+const exchangeHomeAssistantTokens = async () => {
+  const flow = await requestJSONBody(`${haOrigin}/auth/login_flow`, {
+    client_id: clientID,
+    handler: ['homeassistant', null],
+    redirect_uri: redirectURI,
+  });
+  if (!flow.flow_id) {
+    throw new Error(`Home Assistant did not create a login flow: ${JSON.stringify(flow)}`);
+  }
+
+  const entry = await requestJSONBody(`${haOrigin}/auth/login_flow/${flow.flow_id}`, {
+    client_id: clientID,
+    username: HA_USERNAME,
+    password: HA_PASSWORD,
+  });
+  if (entry.type !== 'create_entry' || !entry.result) {
+    throw new Error(`Home Assistant login failed: ${JSON.stringify(entry)}`);
+  }
+
+  const token = await requestForm(`${haOrigin}/auth/token`, {
+    grant_type: 'authorization_code',
+    code: entry.result,
+    client_id: clientID,
+  });
+  if (!token.access_token || !token.refresh_token || !token.expires_in) {
+    throw new Error(`Home Assistant token exchange failed: ${JSON.stringify(token)}`);
+  }
+
+  return {
+    ...token,
+    hassUrl: haOrigin,
+    clientId: clientID,
+    expires: Date.now() + Number(token.expires_in) * 1000,
+  };
+};
 
 class CDP {
   constructor(socketURL) {
@@ -122,9 +196,9 @@ const launchChrome = async () => {
   throw new Error('Chrome did not expose the DevTools endpoint');
 };
 
-const openTarget = async () => {
+const openTarget = async (url = targetURL) => {
   const newURL = `http://127.0.0.1:${CHROME_PORT}/json/new?${encodeURIComponent(
-    targetURL,
+    url,
   )}`;
   try {
     return await requestJSON(newURL, { method: 'PUT' });
@@ -299,10 +373,11 @@ const mediaIdentity = (mediaURL) => {
 };
 
 const main = async () => {
+  const tokens = HA_PASSWORD ? await exchangeHomeAssistantTokens() : null;
   const chrome = await launchChrome();
   let cdp;
   try {
-    const target = await openTarget();
+    const target = await openTarget(tokens ? 'about:blank' : targetURL);
     cdp = new CDP(target.webSocketDebuggerUrl);
     await cdp.open();
     await cdp.send('Runtime.enable');
@@ -315,17 +390,48 @@ const main = async () => {
       deviceScaleFactor: 1,
       mobile: false,
     });
+    if (tokens) {
+      await cdp.send('DOMStorage.enable');
+      await cdp.send('Page.navigate', { url: haOrigin });
+      await delay(1000);
+      await cdp.send('DOMStorage.setDOMStorageItem', {
+        storageId: {
+          securityOrigin: haOrigin,
+          isLocalStorage: true,
+        },
+        key: 'hassTokens',
+        value: JSON.stringify(tokens),
+      });
+      const stored = await runtime(
+        cdp,
+        'Boolean(localStorage.getItem("hassTokens"))',
+      );
+      if (!stored) {
+        throw new Error('Chrome did not retain Home Assistant tokens.');
+      }
+    }
     await cdp.send('Page.navigate', { url: targetURL });
     await waitFor(cdp, 'dashboard load', async () => {
       await runtime(cdp, pageHelpers);
-      const pageText = await runtime(cdp, 'window.__vigilSmoke.text()');
-      return pageText.includes('Top Gate') || pageText.includes('Vigil Cameras');
+      const pageText = await runtime(
+        cdp,
+        'window.__vigilSmoke?.text?.() ?? ""',
+      );
+      const state = await runtime(
+        cdp,
+        'window.__vigilSmoke?.snapshot?.() ?? { feedStrips: 0 }',
+      );
+      return (
+        pageText.includes('Top Gate') ||
+        pageText.includes('Vigil Cameras') ||
+        state.feedStrips > 0
+      );
     });
 
     await runtime(cdp, pageHelpers);
-    await waitFor(cdp, 'Vigil detection strip', async () => {
+    await waitFor(cdp, 'live video with Vigil detection strip', async () => {
       const state = await runtime(cdp, 'window.__vigilSmoke.snapshot()');
-      return state.feedStrips > 0;
+      return state.feedStrips > 0 && state.videos > 0;
     });
     await capture(cdp, '01-live');
 
@@ -405,7 +511,11 @@ const main = async () => {
     await clickText(cdp, 'Live');
     await waitFor(cdp, 'live view', async () => {
       const state = await runtime(cdp, 'window.__vigilSmoke.snapshot()');
-      return state.feedStrips > 0 && !state.text.includes('Open clip');
+      return (
+        state.feedStrips > 0 &&
+        state.videos > 0 &&
+        !state.text.includes('Open clip')
+      );
     });
     await capture(cdp, '05-live-return');
 
