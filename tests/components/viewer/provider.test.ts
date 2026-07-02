@@ -7,6 +7,7 @@ import {
   it,
   vi,
 } from 'vitest';
+import { html } from 'lit';
 import '../../../src/components/viewer/provider';
 import { VigilEventViewMedia } from '../../../src/camera-manager/vigil/media';
 import { viewerConfigSchema } from '../../../src/config/schema/viewer';
@@ -21,6 +22,7 @@ import {
   createHASS,
   createStore,
   IntersectionObserverMock,
+  ResizeObserverMock,
 } from '../../test-utils';
 import { AdvancedCameraCardViewerProvider } from '../../../src/components/viewer/provider';
 
@@ -28,6 +30,7 @@ import { AdvancedCameraCardViewerProvider } from '../../../src/components/viewer
 describe('AdvancedCameraCardViewerProvider Vigil rendering', () => {
   beforeAll(() => {
     vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
+    vi.stubGlobal('ResizeObserver', ResizeObserverMock);
   });
 
   afterAll(() => {
@@ -193,6 +196,32 @@ describe('AdvancedCameraCardViewerProvider Vigil rendering', () => {
     expect(text).toContain('advanced-camera-card-message');
     expect(text).toContain('advanced-camera-card-vigil-overlay');
     expect(text).not.toContain('advanced-camera-card-progress-indicator');
+  });
+
+  it('vigil_review_controls_render_below_media_not_over_detector_evidence', () => {
+    const media = new VigilEventViewMedia(
+      ViewMediaType.Snapshot,
+      'camera.cow_shed',
+      cowShedRow,
+      '/api/vigil/media/snap-1.png?authSig=signed',
+    );
+    const provider = createProvider(media);
+
+    const rendered = (
+      provider as unknown as {
+        _renderContainer: (template: unknown) => unknown;
+      }
+    )._renderContainer(html`<span data-testid="detector-evidence"></span>`);
+    const text = templateText(rendered).replace(/\s+/g, ' ');
+    const mediaContainerClose = text.indexOf(
+      '</advanced-camera-card-media-dimensions-container>',
+    );
+    const reviewPanel = text.indexOf('class="vigil-review-panel"');
+    const overlay = text.indexOf('advanced-camera-card-vigil-overlay');
+
+    expect(mediaContainerClose).toBeGreaterThan(-1);
+    expect(reviewPanel).toBeGreaterThan(mediaContainerClose);
+    expect(overlay).toBeGreaterThan(reviewPanel);
   });
 
   it('no_clip_vigil_snapshot_does_not_switch_to_unrelated_clip', async () => {
