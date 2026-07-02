@@ -123,6 +123,23 @@ describe('VigilFeedController', () => {
     expect(hass.callWS).toHaveBeenCalledTimes(2);
   });
 
+  it('feed_backs_off_failed_upstream_reads_instead_of_hammering_home_assistant', async () => {
+    vi.useFakeTimers();
+    const hass = createHASS();
+    vi.mocked(hass.callWS).mockRejectedValue(new Error('upstream_unavailable'));
+
+    const controller = createController();
+    await controller.getFeed(hass);
+    await controller.getFeed(hass);
+
+    expect(hass.callWS).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(5001);
+    await controller.getFeed(hass);
+
+    expect(hass.callWS).toHaveBeenCalledTimes(2);
+  });
+
   it('feed_signs_snapshot_urls_for_the_live_review_strip', async () => {
     const hass = createHASS();
     vi.mocked(hass.hassUrl).mockImplementation((path) => path);

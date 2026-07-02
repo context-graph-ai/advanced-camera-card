@@ -271,4 +271,43 @@ describe('AdvancedCameraCardVigilOverlay', () => {
       currentCorrection: 'FalseAlarm',
     });
   });
+
+  it('live_action_returns_the_detection_review_to_the_same_camera_live_view', () => {
+    const overlay = document.createElement(
+      'advanced-camera-card-vigil-overlay',
+    ) as AdvancedCameraCardVigilOverlay;
+    const setViewByParameters = vi.fn();
+    (
+      overlay as unknown as {
+        cameraID: string;
+        viewManagerEpoch: {
+          manager: { setViewByParameters: typeof setViewByParameters };
+        };
+      }
+    ).cameraID = 'camera.top_gate_cam';
+    (
+      overlay as unknown as {
+        viewManagerEpoch: {
+          manager: { setViewByParameters: typeof setViewByParameters };
+        };
+      }
+    ).viewManagerEpoch = {
+      manager: { setViewByParameters },
+    };
+
+    (
+      overlay as unknown as {
+        _showLive: () => void;
+      }
+    )._showLive();
+
+    expect(setViewByParameters).toHaveBeenCalledWith({
+      params: {
+        view: 'live',
+        camera: 'camera.top_gate_cam',
+        query: null,
+        queryResults: null,
+      },
+    });
+  });
 });
