@@ -14,7 +14,9 @@ advanced-camera-card-progress-indicator {
 
 .vigil-review-layout {
   display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
   width: 100%;
+  height: 100%;
 }
 
 .vigil-review-panel {
@@ -23,4 +25,10 @@ advanced-camera-card-progress-indicator {
   padding: 8px;
   background: var(--card-background-color);
   border-top: 1px solid var(--divider-color);
+}
+
+.vigil-review-layout > advanced-camera-card-media-dimensions-container,
+.vigil-review-layout > advanced-camera-card-zoomer {
+  min-height: 0;
+  height: 100%;
 }

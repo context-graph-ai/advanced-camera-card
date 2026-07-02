@@ -252,7 +252,8 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
       <div class="viewer-provider__media">${template}</div>
     </advanced-camera-card-media-dimensions-container>`;
 
-    const playerTemplate = this.viewerConfig?.zoomable
+    const reviewPanel = this._renderVigilReviewPanel();
+    const playerTemplate = this.viewerConfig?.zoomable && !reviewPanel
       ? html`<advanced-camera-card-zoomer
           .defaultSettings=${guard([cameraConfig?.dimensions?.layout], () =>
             cameraConfig?.dimensions?.layout
@@ -279,7 +280,6 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
           ${mediaTemplate}
         </advanced-camera-card-zoomer>`
       : mediaTemplate;
-    const reviewPanel = this._renderVigilReviewPanel();
 
     return reviewPanel
       ? html`<div class="vigil-review-layout">${playerTemplate}${reviewPanel}</div>`

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import '../../../src/components/vigil/overlay';
 import { VigilDurableReviewState } from '../../../src/camera-manager/vigil/review-state';
 import { AdvancedCameraCardVigilOverlay } from '../../../src/components/vigil/overlay';
+import { QueryType } from '../../../src/camera-manager/types';
 import { EventMediaQuery } from '../../../src/view/query';
 import { ViewMediaType } from '../../../src/view/item';
 import {
@@ -349,7 +350,7 @@ describe('AdvancedCameraCardVigilOverlay', () => {
     expect(call?.params?.query).toBeInstanceOf(EventMediaQuery);
     expect(call?.params?.query.getQuery()[0]).toMatchObject({
       hasClip: true,
-      type: 'event',
+      type: QueryType.Event,
     });
     const selected = call?.params?.queryResults.getSelectedResult();
     expect(selected?.getMediaType()).toBe(ViewMediaType.Clip);

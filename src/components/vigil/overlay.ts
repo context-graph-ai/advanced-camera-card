@@ -8,11 +8,14 @@ import {
 } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { PropertyValues } from 'lit';
+import { QueryType } from '../../camera-manager/types.js';
+import { VigilEventViewMedia } from '../../camera-manager/vigil/media.js';
 import { VigilEventRow } from '../../camera-manager/vigil/types.js';
 import {
   VigilDurableReviewState,
   VigilReviewStateViewModel,
 } from '../../camera-manager/vigil/review-state.js';
+import { RemoveContextViewModifier } from '../../card-controller/view/modifiers/remove-context.js';
 import {
   VigilCorrectionActionResult,
   VigilCorrectionActionState,
@@ -26,6 +29,9 @@ import { ViewManagerEpoch } from '../../card-controller/view/types.js';
 import { HomeAssistant } from '../../ha/types.js';
 import { localize } from '../../localize/localize.js';
 import { fireAdvancedCameraCardEvent } from '../../utils/fire-advanced-camera-card-event.js';
+import { ViewMediaType } from '../../view/item.js';
+import { EventMediaQuery } from '../../view/query.js';
+import { QueryResults } from '../../view/query-results.js';
 
 @customElement('advanced-camera-card-vigil-overlay')
 export class AdvancedCameraCardVigilOverlay extends LitElement {
@@ -154,6 +160,13 @@ export class AdvancedCameraCardVigilOverlay extends LitElement {
       return;
     }
 
+    const currentRowSignature = this._rowAuthoritySignature(this.row);
+    if (this._why && this._whyRowSignature === currentRowSignature) {
+      this._why = null;
+      this._whyRowSignature = null;
+      return;
+    }
+
     this._pending = true;
     const whyRow = this.row;
     const whyRowSignature = this._rowAuthoritySignature(whyRow);
@@ -173,6 +186,39 @@ export class AdvancedCameraCardVigilOverlay extends LitElement {
         query: null,
         queryResults: null,
       },
+    });
+  }
+
+  protected _showClip(): void {
+    if (!this.row?.clip_ref?.trim()) {
+      return;
+    }
+    const cameraID = this.cameraID ?? this.row.camera_name;
+    if (!cameraID) {
+      return;
+    }
+    const media = new VigilEventViewMedia(
+      ViewMediaType.Clip,
+      cameraID,
+      this.row,
+    );
+    this.viewManagerEpoch?.manager.setViewByParameters({
+      params: {
+        view: 'media',
+        camera: cameraID,
+        query: new EventMediaQuery([
+          {
+            type: QueryType.Event,
+            cameraIDs: new Set([cameraID]),
+            hasClip: true,
+          },
+        ]),
+        queryResults: new QueryResults({
+          results: [media],
+          selectedIndex: 0,
+        }),
+      },
+      modifiers: [new RemoveContextViewModifier(['timeline', 'mediaViewer'])],
     });
   }
 
@@ -295,6 +341,15 @@ export class AdvancedCameraCardVigilOverlay extends LitElement {
                 @click=${this._showLive}
               >
                 ${localize('common.live')}
+              </button>`
+            : nothing}
+          ${this.viewManagerEpoch && this.row.clip_ref?.trim()
+            ? html`<button
+                type="button"
+                class="vigil-overlay__button"
+                @click=${this._showClip}
+              >
+                ${localize('vigil.feed.open_clip')}
               </button>`
             : nothing}
           <button
