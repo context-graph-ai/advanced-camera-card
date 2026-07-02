@@ -35,6 +35,7 @@
       "title": "Detections",
       "needs_review": "Needs review",
       "open_clip": "Open clip",
+      "back_to_snapshot": "Back to snapshot",
       "offline": "Camera offline",
       "could_not_confirm": "Could not confirm - re-check",
       "confirmed": "Confirmed",

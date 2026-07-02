@@ -155,6 +155,10 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
     }
 
     const unsignedURL = resolvedMedia.url;
+    if (this.media instanceof VigilEventViewMedia && isHARelativeURL(unsignedURL)) {
+      this._url = unsignedURL;
+      return;
+    }
     if (isHARelativeURL(unsignedURL)) {
       // No need to proxy or sign local resolved URLs.
       this._url = canonicalizeHAURL(this.hass, unsignedURL);
@@ -238,6 +242,43 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
     );
   }
 
+  private _getHomeAssistantOrigin(): string | null {
+    try {
+      const root = this.hass?.hassUrl?.('/');
+      return root ? new URL(root, window.location.href).origin : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private _isHomeAssistantVigilProxyURL(url: string | null): boolean {
+    if (!url) {
+      return false;
+    }
+
+    try {
+      const parsed = new URL(url, this._getHomeAssistantOrigin() ?? window.location.href);
+      if (!parsed.pathname.startsWith('/api/vigil/')) {
+        return false;
+      }
+      if (isHARelativeURL(url)) {
+        return true;
+      }
+      const homeAssistantOrigin = this._getHomeAssistantOrigin();
+      return !!homeAssistantOrigin && parsed.origin === homeAssistantOrigin;
+    } catch {
+      return false;
+    }
+  }
+
+  private _isUnsafeVigilReviewMediaSource(): boolean {
+    return (
+      this.media instanceof VigilEventViewMedia &&
+      !!this._url &&
+      !this._isHomeAssistantVigilProxyURL(this._url)
+    );
+  }
+
   protected _renderContainer(template: TemplateResult): TemplateResult {
     if (!this.media) {
       return template;
@@ -304,6 +345,7 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
         .configuredClasses=${cameraConfig?.vigil.classes ?? []}
         .viewManagerEpoch=${this.viewManagerEpoch}
         .cameraID=${this.media.getCameraID()}
+        .mediaType=${this.media.getMediaType()}
       ></advanced-camera-card-vigil-overlay>
     </div>`;
   }
@@ -332,6 +374,15 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
         renderMessage({
           type: 'error',
           message: localize('error.awaiting_media'),
+        }),
+      );
+    }
+
+    if (this._isUnsafeVigilReviewMediaSource()) {
+      return this._renderContainer(
+        renderMessage({
+          type: 'error',
+          message: localize('error.failed_response'),
         }),
       );
     }

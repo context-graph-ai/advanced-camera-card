@@ -113,6 +113,14 @@ export class EventMediaQuery extends MediaQueryBase<EventQuery> {
     }
     return this;
   }
+
+  public convertToSnapshotQueries(): this {
+    for (const query of this._query ?? []) {
+      delete query.hasClip;
+      query.hasSnapshot = true;
+    }
+    return this;
+  }
 }
 
 export class RecordingMediaQuery extends MediaQueryBase<RecordingQuery> {}

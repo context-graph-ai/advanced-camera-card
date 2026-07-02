@@ -11,6 +11,7 @@ import { PropertyValues } from 'lit';
 import { QueryType } from '../../camera-manager/types.js';
 import { VigilEventViewMedia } from '../../camera-manager/vigil/media.js';
 import { VigilEventRow } from '../../camera-manager/vigil/types.js';
+import { MEDIA_CHUNK_SIZE_DEFAULT } from '../../const.js';
 import {
   VigilDurableReviewState,
   VigilReviewStateViewModel,
@@ -31,6 +32,7 @@ import { localize } from '../../localize/localize.js';
 import { fireAdvancedCameraCardEvent } from '../../utils/fire-advanced-camera-card-event.js';
 import { ViewMediaType } from '../../view/item.js';
 import { EventMediaQuery } from '../../view/query.js';
+import { QueryClassifier } from '../../view/query-classifier.js';
 import { QueryResults } from '../../view/query-results.js';
 
 @customElement('advanced-camera-card-vigil-overlay')
@@ -49,6 +51,9 @@ export class AdvancedCameraCardVigilOverlay extends LitElement {
 
   @property({ attribute: false })
   public cameraID?: string | null;
+
+  @property({ attribute: false })
+  public mediaType?: ViewMediaType | null;
 
   protected _correctionsController = new VigilCorrectionsOverlayController(this);
   protected _whyController = new VigilWhyDetailController(this);
@@ -189,37 +194,84 @@ export class AdvancedCameraCardVigilOverlay extends LitElement {
     });
   }
 
-  protected _showClip(): void {
-    if (!this.row?.clip_ref?.trim()) {
-      return;
-    }
-    const cameraID = this.cameraID ?? this.row.camera_name;
-    if (!cameraID) {
-      return;
-    }
-    const media = new VigilEventViewMedia(
-      ViewMediaType.Clip,
-      cameraID,
-      this.row,
-    );
-    this.viewManagerEpoch?.manager.setViewByParameters({
-      params: {
-        view: 'media',
-        camera: cameraID,
-        query: new EventMediaQuery([
+  protected _createReviewMediaQuery(
+    targetMediaType: ViewMediaType.Clip | ViewMediaType.Snapshot,
+    cameraID: string,
+  ): EventMediaQuery {
+    const currentQuery = this.viewManagerEpoch?.manager.getView()?.query;
+    const query = QueryClassifier.isEventQuery(currentQuery)
+      ? currentQuery.clone()
+      : new EventMediaQuery([
           {
             type: QueryType.Event,
             cameraIDs: new Set([cameraID]),
-            hasClip: true,
           },
-        ]),
-        queryResults: new QueryResults({
-          results: [media],
-          selectedIndex: 0,
-        }),
+        ]);
+
+    const convertedQuery = targetMediaType === ViewMediaType.Clip
+      ? query.convertToClipsQueries()
+      : query.convertToSnapshotQueries();
+    for (const rawQuery of convertedQuery.getQuery() ?? []) {
+      rawQuery.limit ??= MEDIA_CHUNK_SIZE_DEFAULT;
+    }
+    return convertedQuery;
+  }
+
+  protected _hasTargetReviewResult(
+    results: QueryResults,
+    detectionID: string,
+    targetMediaType: ViewMediaType.Clip | ViewMediaType.Snapshot,
+  ): boolean {
+    return !!results.getResults()?.some(
+      (item) =>
+        item instanceof VigilEventViewMedia &&
+        item.getID() === detectionID &&
+        item.getMediaType() === targetMediaType,
+    );
+  }
+
+  protected async _showReviewMedia(
+    targetMediaType: ViewMediaType.Clip | ViewMediaType.Snapshot,
+  ): Promise<void> {
+    const row = this.row;
+    if (!row) {
+      return;
+    }
+    if (targetMediaType === ViewMediaType.Clip && !row.clip_ref?.trim()) {
+      return;
+    }
+    const cameraID = this.cameraID ?? row.camera_name;
+    if (!cameraID) {
+      return;
+    }
+
+    await this.viewManagerEpoch?.manager.setViewByParametersWithExistingQuery({
+      params: {
+        view: 'media',
+        camera: cameraID,
+        query: this._createReviewMediaQuery(targetMediaType, cameraID),
+      },
+      queryExecutorOptions: {
+        selectResult: {
+          id: row.observation_id,
+        },
+        rejectResults: (results) =>
+          !this._hasTargetReviewResult(
+            results,
+            row.observation_id,
+            targetMediaType,
+          ),
       },
       modifiers: [new RemoveContextViewModifier(['timeline', 'mediaViewer'])],
     });
+  }
+
+  protected async _showClip(): Promise<void> {
+    await this._showReviewMedia(ViewMediaType.Clip);
+  }
+
+  protected async _showSnapshot(): Promise<void> {
+    await this._showReviewMedia(ViewMediaType.Snapshot);
   }
 
   protected _renderBadge(state: VigilReviewStateViewModel): TemplateResult {
@@ -283,7 +335,7 @@ export class AdvancedCameraCardVigilOverlay extends LitElement {
           type="button"
           class="vigil-overlay__button"
           ?disabled=${this._pending}
-          @click=${this._correctToOther}
+          @click=${() => this._correctToOther()}
         >
           ${localize('vigil.corrections.other')}
         </button>
@@ -329,6 +381,7 @@ export class AdvancedCameraCardVigilOverlay extends LitElement {
 
     const rowState = this._getRowState();
     const strings = this._correctionsController.getRepresentativeStrings();
+    const isClipReview = this.mediaType === ViewMediaType.Clip;
 
     return html`
       <section class="vigil-overlay">
@@ -338,20 +391,28 @@ export class AdvancedCameraCardVigilOverlay extends LitElement {
             ? html`<button
                 type="button"
                 class="vigil-overlay__button"
-                @click=${this._showLive}
+                @click=${() => this._showLive()}
               >
                 ${localize('common.live')}
               </button>`
             : nothing}
-          ${this.viewManagerEpoch && this.row.clip_ref?.trim()
+          ${this.viewManagerEpoch && isClipReview
             ? html`<button
                 type="button"
                 class="vigil-overlay__button"
-                @click=${this._showClip}
+                @click=${() => this._showSnapshot()}
               >
-                ${localize('vigil.feed.open_clip')}
+                ${localize('vigil.feed.back_to_snapshot')}
               </button>`
-            : nothing}
+            : this.viewManagerEpoch && this.row.clip_ref?.trim()
+              ? html`<button
+                  type="button"
+                  class="vigil-overlay__button"
+                  @click=${() => this._showClip()}
+                >
+                  ${localize('vigil.feed.open_clip')}
+                </button>`
+              : nothing}
           <button
             type="button"
             class="vigil-overlay__button"
@@ -392,7 +453,7 @@ export class AdvancedCameraCardVigilOverlay extends LitElement {
             type="button"
             class="vigil-overlay__button"
             ?disabled=${this._pending}
-            @click=${this._showWhy}
+            @click=${() => this._showWhy()}
           >
             ${localize('vigil.why.ready')}
           </button>
