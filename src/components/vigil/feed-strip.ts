@@ -104,7 +104,9 @@ export class AdvancedCameraCardVigilFeedStrip extends LitElement {
   }
 
   protected updated(changedProps: PropertyValues): void {
-    if (changedProps.has('hass') || changedProps.has('cameraIDs')) {
+    const hassBecameAvailable =
+      changedProps.has('hass') && !changedProps.get('hass') && this.hass;
+    if (hassBecameAvailable || changedProps.has('cameraIDs')) {
       this._loadFeed();
     }
   }

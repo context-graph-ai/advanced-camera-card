@@ -36,6 +36,7 @@ export interface VigilFeedViewModel {
 export const VIGIL_FEED_DEFAULT_LIMIT = 20;
 export const VIGIL_FEED_MAX_LIMIT = 50;
 export const VIGIL_FEED_REFRESH_INTERVAL_MS = 45 * 1000;
+export const VIGIL_FEED_ERROR_BACKOFF_MS = 5 * 1000;
 
 export interface VigilFeedOptions {
   limit?: number | null;
@@ -76,13 +77,15 @@ export class VigilFeedController {
     this._inFlight = { limit, promise };
     try {
       const viewModel = await promise;
-      if (viewModel.state !== VigilFeedState.Error) {
-        this._cached = {
-          limit,
-          expiresAt: Date.now() + VIGIL_FEED_REFRESH_INTERVAL_MS,
-          viewModel,
-        };
-      }
+      this._cached = {
+        limit,
+        expiresAt:
+          Date.now() +
+          (viewModel.state === VigilFeedState.Error
+            ? VIGIL_FEED_ERROR_BACKOFF_MS
+            : VIGIL_FEED_REFRESH_INTERVAL_MS),
+        viewModel,
+      };
       return viewModel;
     } finally {
       if (this._inFlight?.promise === promise) {

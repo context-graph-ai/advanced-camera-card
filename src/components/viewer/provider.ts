@@ -301,6 +301,8 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
       .hass=${this.hass}
       .row=${this.media.getRow()}
       .configuredClasses=${cameraConfig?.vigil.classes ?? []}
+      .viewManagerEpoch=${this.viewManagerEpoch}
+      .cameraID=${this.media.getCameraID()}
     ></advanced-camera-card-vigil-overlay>`;
   }
 

@@ -22,6 +22,7 @@ import {
   VigilWhyDetailController,
   VigilWhyViewModel,
 } from '../../components-lib/vigil/why-detail-controller.js';
+import { ViewManagerEpoch } from '../../card-controller/view/types.js';
 import { HomeAssistant } from '../../ha/types.js';
 import { localize } from '../../localize/localize.js';
 import { fireAdvancedCameraCardEvent } from '../../utils/fire-advanced-camera-card-event.js';
@@ -36,6 +37,12 @@ export class AdvancedCameraCardVigilOverlay extends LitElement {
 
   @property({ attribute: false })
   public configuredClasses: string[] = [];
+
+  @property({ attribute: false })
+  public viewManagerEpoch?: ViewManagerEpoch;
+
+  @property({ attribute: false })
+  public cameraID?: string | null;
 
   protected _correctionsController = new VigilCorrectionsOverlayController(this);
   protected _whyController = new VigilWhyDetailController(this);
@@ -158,6 +165,17 @@ export class AdvancedCameraCardVigilOverlay extends LitElement {
     }
   }
 
+  protected _showLive(): void {
+    this.viewManagerEpoch?.manager.setViewByParameters({
+      params: {
+        view: 'live',
+        ...(this.cameraID ? { camera: this.cameraID } : {}),
+        query: null,
+        queryResults: null,
+      },
+    });
+  }
+
   protected _renderBadge(state: VigilReviewStateViewModel): TemplateResult {
     const actionResult = this._getCurrentActionResult();
     const label =
@@ -270,6 +288,15 @@ export class AdvancedCameraCardVigilOverlay extends LitElement {
       <section class="vigil-overlay">
         <div class="vigil-overlay__status">${rowState ? this._renderBadge(rowState) : nothing}</div>
         <div class="vigil-overlay__actions">
+          ${this.viewManagerEpoch
+            ? html`<button
+                type="button"
+                class="vigil-overlay__button"
+                @click=${this._showLive}
+              >
+                ${localize('common.live')}
+              </button>`
+            : nothing}
           <button
             type="button"
             class="vigil-overlay__button"
