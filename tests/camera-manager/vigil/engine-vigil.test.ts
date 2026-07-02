@@ -64,6 +64,68 @@ describe('VigilCameraManagerEngine', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('event_query_uses_a_defensive_default_limit_when_acc_does_not_supply_one', async () => {
+    const hass = createHASS();
+    vi.mocked(hass.callWS).mockResolvedValue([]);
+
+    await createEngine().getEvents(hass, createStore(), createVigilQuery());
+
+    expect(hass.callWS).toHaveBeenCalledWith({
+      type: 'vigil/events/list',
+      limit: 50,
+    });
+  });
+
+  it('event_query_clamps_large_acc_limits_before_calling_home_assistant', async () => {
+    const hass = createHASS();
+    vi.mocked(hass.callWS).mockResolvedValue([]);
+
+    await createEngine().getEvents(
+      hass,
+      createStore(),
+      createVigilQuery(undefined, { limit: 999999 }),
+    );
+
+    expect(hass.callWS).toHaveBeenCalledWith({
+      type: 'vigil/events/list',
+      limit: 500,
+    });
+  });
+
+  it('event_feed_reuses_signed_snapshot_urls_for_repeat_refreshes', async () => {
+    const hass = createHASS();
+    vi.mocked(hass.hassUrl).mockImplementation((path) => path);
+    vi.mocked(hass.callWS).mockImplementation((message) => {
+      if (message.type === 'vigil/events/list') {
+        return Promise.resolve([cowShedRow]);
+      }
+      if (message.type === 'auth/sign_path') {
+        return Promise.resolve({
+          path: '/api/vigil/media/snap-1.png?authSig=signed',
+        });
+      }
+      return Promise.resolve(null);
+    });
+
+    const engine = createEngine();
+    await engine.getEvents(
+      hass,
+      createStore(),
+      createVigilQuery(undefined, { limit: 1 }),
+    );
+    await engine.getEvents(
+      hass,
+      createStore(),
+      createVigilQuery(undefined, { limit: 1 }),
+    );
+
+    expect(
+      vi
+        .mocked(hass.callWS)
+        .mock.calls.filter(([message]) => message.type === 'auth/sign_path'),
+    ).toHaveLength(1);
+  });
+
   it('default_event_query_returns_vigil_query_for_acc_initial_feed', () => {
     const cameraIDs = new Set(['camera.cow_shed']);
 
