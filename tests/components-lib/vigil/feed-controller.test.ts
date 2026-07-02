@@ -5,6 +5,7 @@ import {
 } from '../../../src/components-lib/vigil/feed-controller';
 import { createHASS, createStateEntity } from '../../test-utils';
 import { cowShedRow } from '../../camera-manager/vigil/fixtures';
+import { clearVigilSignedSnapshotURLCache } from '../../../src/camera-manager/vigil/signed-snapshot-url';
 import { createVigilControllerHost } from './host';
 
 const createController = (): VigilFeedController =>
@@ -14,6 +15,7 @@ describe('VigilFeedController', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+    clearVigilSignedSnapshotURLCache();
   });
 
   it('live_tile_per_camera_or_honest_offline_state_never_ambiguous_black', () => {

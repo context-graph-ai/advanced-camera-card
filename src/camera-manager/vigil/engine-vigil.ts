@@ -6,7 +6,6 @@ import { ViewMedia, ViewMediaType } from '../../view/item';
 import { Camera } from '../camera';
 import { GenericCameraManagerEngine } from '../generic/engine-generic';
 import { CameraManagerReadOnlyConfigStore } from '../store';
-import { homeAssistantSignPath } from '../../ha/sign-path';
 import { getPTZCapabilitiesFromCameraConfig } from '../utils/ptz';
 import {
   CameraEventCallback,
@@ -20,8 +19,9 @@ import {
   QueryType,
 } from '../types';
 import { VigilEventViewMedia } from './media';
+import { resolveVigilCardCameraID } from './camera-id';
+import { signVigilSnapshotURLs } from './signed-snapshot-url';
 import { VigilEventQueryResults, VigilEventRow } from './types';
-import { getVigilSnapshotEndpoint } from './url';
 
 const isVigilEventQueryResults = (
   results: QueryReturnType<EventQuery>,
@@ -29,21 +29,17 @@ const isVigilEventQueryResults = (
   return results.engine === Engine.Vigil && results.type === QueryResultsType.Event;
 };
 
-const VIGIL_SNAPSHOT_SIGN_EXPIRES_SECONDS = 3600;
+export const VIGIL_EVENT_QUERY_DEFAULT_LIMIT = 50;
+export const VIGIL_EVENT_QUERY_MAX_LIMIT = 500;
 
-const getHomeAssistantObjectID = (entityID?: string): string | null => {
-  const parts = entityID?.split('.');
-  return parts?.[parts.length - 1] ?? null;
-};
-
-const normalizeHomeAssistantObjectID = (value?: string | null): string | null => {
-  const normalized = value
-    ?.trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/gu, '_')
-    .replace(/^_+|_+$/gu, '')
-    .replace(/_+/gu, '_');
-  return normalized || null;
+export const getBoundedVigilEventQueryLimit = (limit?: number | null): number => {
+  if (limit === undefined || limit === null || Number.isNaN(limit)) {
+    return VIGIL_EVENT_QUERY_DEFAULT_LIMIT;
+  }
+  if (limit <= 0) {
+    return 0;
+  }
+  return Math.min(Math.trunc(limit), VIGIL_EVENT_QUERY_MAX_LIMIT);
 };
 
 export class VigilCameraManagerEngine extends GenericCameraManagerEngine {
@@ -104,9 +100,9 @@ export class VigilCameraManagerEngine extends GenericCameraManagerEngine {
     void _engineOptions;
     const events = await hass.callWS<VigilEventRow[]>({
       type: 'vigil/events/list',
-      limit: query.limit,
+      limit: getBoundedVigilEventQueryLimit(query.limit),
     });
-    const signedSnapshotURLs = await this._signSnapshotURLs(hass, events ?? []);
+    const signedSnapshotURLs = await signVigilSnapshotURLs(hass, events ?? []);
     const results: VigilEventQueryResults = {
       type: QueryResultsType.Event,
       engine: Engine.Vigil,
@@ -131,7 +127,7 @@ export class VigilCameraManagerEngine extends GenericCameraManagerEngine {
     return results.events
       .map((row): [VigilEventRow, { cameraID: string; matched: boolean }] => [
         row,
-        this._resolveCardCameraID(store, row),
+        resolveVigilCardCameraID(store, row),
       ])
       .filter(
         ([, resolved]) =>
@@ -186,50 +182,4 @@ export class VigilCameraManagerEngine extends GenericCameraManagerEngine {
     };
   }
 
-  private async _signSnapshotURLs(
-    hass: HomeAssistant,
-    rows: VigilEventRow[],
-  ): Promise<Map<string, string | null>> {
-    const signedEntries = await Promise.all(
-      rows.map(async (row): Promise<[string, string | null]> => {
-        try {
-          return [
-            row.observation_id,
-            await homeAssistantSignPath(
-              hass,
-              getVigilSnapshotEndpoint(row.detector_image_ref),
-              VIGIL_SNAPSHOT_SIGN_EXPIRES_SECONDS,
-            ),
-          ];
-        } catch {
-          return [row.observation_id, null];
-        }
-      }),
-    );
-    return new Map(signedEntries);
-  }
-
-  private _resolveCardCameraID(
-    store: CameraManagerReadOnlyConfigStore,
-    row: VigilEventRow,
-  ): { cameraID: string; matched: boolean } {
-    const vigilEntries = [...store.getCameraConfigEntries()].filter(
-      ([, config]) => config.engine === 'vigil',
-    );
-    const matchingEntries = vigilEntries.filter(([, config]) => {
-      const cameraEntityObjectID = normalizeHomeAssistantObjectID(
-        getHomeAssistantObjectID(config.camera_entity),
-      );
-      return cameraEntityObjectID === normalizeHomeAssistantObjectID(row.camera_name);
-    });
-
-    if (matchingEntries.length === 1) {
-      return { cameraID: matchingEntries[0][0], matched: true };
-    }
-
-    return {
-      cameraID: vigilEntries.length ? `vigil-unmatched:${row.camera_name}` : row.camera_name,
-      matched: !vigilEntries.length,
-    };
-  }
 }

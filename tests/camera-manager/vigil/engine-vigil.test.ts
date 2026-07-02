@@ -10,6 +10,7 @@ import { DeviceCache } from '../../../src/ha/registry/device/types';
 import { homeAssistantSignPath } from '../../../src/ha/sign-path';
 import { resolveMedia } from '../../../src/ha/resolved-media';
 import { ViewMediaType } from '../../../src/view/item';
+import { clearVigilSignedSnapshotURLCache } from '../../../src/camera-manager/vigil/signed-snapshot-url';
 import {
   createCameraConfig,
   createHASS,
@@ -42,6 +43,7 @@ describe('VigilCameraManagerEngine', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    clearVigilSignedSnapshotURLCache();
   });
 
   it('feed_reads_detections_through_ha_websocket_never_box_direct', async () => {

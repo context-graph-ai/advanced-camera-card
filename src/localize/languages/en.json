@@ -31,6 +31,10 @@
     "feed": {
       "all_caught_up": "All caught up",
       "error": "Could not load detections",
+      "loading": "Loading detections",
+      "title": "Detections",
+      "needs_review": "Needs review",
+      "open_clip": "Open clip",
       "offline": "Camera offline",
       "could_not_confirm": "Could not confirm - re-check",
       "confirmed": "Confirmed",

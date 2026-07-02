@@ -24,6 +24,7 @@ import {
 } from '../../components-lib/vigil/why-detail-controller.js';
 import { HomeAssistant } from '../../ha/types.js';
 import { localize } from '../../localize/localize.js';
+import { fireAdvancedCameraCardEvent } from '../../utils/fire-advanced-camera-card-event.js';
 
 @customElement('advanced-camera-card-vigil-overlay')
 export class AdvancedCameraCardVigilOverlay extends LitElement {
@@ -121,6 +122,11 @@ export class AdvancedCameraCardVigilOverlay extends LitElement {
       this._actionResult = await action(this.hass, actionRow);
       this._actionResultRowSignature = actionRowSignature;
       this._pickerOpen = this._actionResult.pickerOpen;
+      if (this._actionResult.state === VigilCorrectionActionState.Done) {
+        fireAdvancedCameraCardEvent(this, 'vigil:feed-refresh', {
+          detectionID: actionRow.observation_id,
+        });
+      }
     } finally {
       this._pending = false;
     }
