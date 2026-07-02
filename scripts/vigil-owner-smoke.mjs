@@ -151,6 +151,10 @@ const pageHelpers = String.raw`
     return box.width > 1 && box.height > 1 && style.visibility !== 'hidden' && style.display !== 'none';
   };
   const text = (element) => (element.innerText || element.textContent || '').replace(/\s+/g, ' ').trim();
+  const pageText = () => [
+    text(document.body),
+    ...all().filter(visible).map((element) => text(element)),
+  ].filter(Boolean).join(' ');
   const click = (element) => {
     element.scrollIntoView({ block: 'center', inline: 'center' });
     element.click();
@@ -189,7 +193,7 @@ const pageHelpers = String.raw`
     }
   };
   window.__vigilSmoke = {
-    text: () => text(document.body),
+    text: () => pageText(),
     count: (selector) => all().filter((element) => element.matches?.(selector) && visible(element)).length,
     clickByText: (needle) => {
       const lower = needle.toLowerCase();
@@ -211,7 +215,7 @@ const pageHelpers = String.raw`
       return click(candidates[0]);
     },
     snapshot: () => ({
-      text: text(document.body),
+      text: pageText(),
       primaryImageSource: visibleImages()[0]?.source || '',
       primaryImageRedPixels: redPixelCount(visibleImages()[0]?.element),
       imageSources: visibleImages().map((image) => image.source),
@@ -219,6 +223,8 @@ const pageHelpers = String.raw`
         .filter((element) => element.tagName.toLowerCase() === 'video' && visible(element))
         .map((element) => element.currentSrc || element.src || ''),
       videos: all().filter((element) => element.tagName.toLowerCase() === 'video' && visible(element)).length,
+      feedStrips: all().filter((element) => element.matches?.('.vigil-feed-strip') && visible(element)).length,
+      whyDetails: all().filter((element) => element.matches?.('.vigil-overlay__why') && visible(element)).length,
       reviewPanels: all().filter((element) => element.matches?.('.vigil-review-panel') && visible(element)).length,
       images: all().filter((element) => element.tagName.toLowerCase() === 'img' && visible(element)).length,
     }),
@@ -310,13 +316,16 @@ const main = async () => {
 
     await runtime(cdp, pageHelpers);
     const initial = await runtime(cdp, 'window.__vigilSmoke.snapshot()');
-    if (!initial.text.includes('Detections')) {
+    if (!initial.feedStrips) {
       throw new Error(
-        'Dashboard loaded, but Detections is not visible. Check authentication and card resource version.',
+        'Dashboard loaded, but the Vigil detection strip is not visible. Check authentication and card resource version.',
       );
     }
     await capture(cdp, '01-live');
 
+    await waitFor(cdp, 'detection thumbnail', async () => {
+      return await runtime(cdp, 'window.__vigilSmoke.count(".vigil-feed-strip__thumb-button")');
+    });
     const detection = await runtime(cdp, 'window.__vigilSmoke.clickFirstDetection()');
     if (!detection) {
       throw new Error('No visible Vigil detection thumbnail was available to click');
@@ -342,14 +351,13 @@ const main = async () => {
     await clickText(cdp, 'Why');
     await waitFor(cdp, 'why detail open', async () => {
       const state = await runtime(cdp, 'window.__vigilSmoke.snapshot()');
-      return state.text.includes('{') && state.text.includes('}');
+      return state.whyDetails > 0;
     });
     await clickText(cdp, 'Why');
-    await delay(500);
-    const afterWhyClose = await runtime(cdp, 'window.__vigilSmoke.snapshot()');
-    if (afterWhyClose.text.includes('"corrections"')) {
-      throw new Error('Why detail still appears open after second click');
-    }
+    await waitFor(cdp, 'why detail closed', async () => {
+      const state = await runtime(cdp, 'window.__vigilSmoke.snapshot()');
+      return state.whyDetails === 0;
+    }, 10000);
 
     await clickText(cdp, 'Looks right');
     await waitFor(cdp, 'confirmed badge', async () => {
@@ -391,7 +399,7 @@ const main = async () => {
     await clickText(cdp, 'Live');
     await waitFor(cdp, 'live view', async () => {
       const state = await runtime(cdp, 'window.__vigilSmoke.snapshot()');
-      return state.text.includes('Detections') && !state.text.includes('Open clip');
+      return state.feedStrips > 0 && !state.text.includes('Open clip');
     });
     await capture(cdp, '05-live-return');
 
