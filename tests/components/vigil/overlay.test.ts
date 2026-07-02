@@ -1,4 +1,4 @@
-import { nothing } from 'lit';
+import { nothing, render as litRender } from 'lit';
 import { describe, expect, it, vi } from 'vitest';
 import '../../../src/components/vigil/overlay';
 import { VigilDurableReviewState } from '../../../src/camera-manager/vigil/review-state';
@@ -6,6 +6,9 @@ import { AdvancedCameraCardVigilOverlay } from '../../../src/components/vigil/ov
 import { QueryType } from '../../../src/camera-manager/types';
 import { EventMediaQuery } from '../../../src/view/query';
 import { ViewMediaType } from '../../../src/view/item';
+import { QueryResults } from '../../../src/view/query-results';
+import { View } from '../../../src/view/view';
+import { VigilEventViewMedia } from '../../../src/camera-manager/vigil/media';
 import {
   confirmedCowRow,
   correctedCowRow,
@@ -15,6 +18,73 @@ import {
 
 // @vitest-environment jsdom
 describe('AdvancedCameraCardVigilOverlay', () => {
+  const templateText = (value: unknown): string => {
+    if (value === null || value === undefined) {
+      return '';
+    }
+    if (typeof value === 'string') {
+      return value;
+    }
+    if (Array.isArray(value)) {
+      return value.map((item) => templateText(item)).join('');
+    }
+    if (typeof value !== 'object') {
+      return String(value);
+    }
+    const template = value as {
+      strings?: Iterable<string>;
+      values?: readonly unknown[];
+    };
+    const strings =
+      template.strings && typeof template.strings[Symbol.iterator] === 'function'
+        ? [...template.strings]
+        : [];
+    const values =
+      template.values && typeof template.values[Symbol.iterator] === 'function'
+        ? [...template.values]
+        : [];
+    return [...strings, ...values.map((item) => templateText(item))].join('');
+  };
+
+  const renderOverlayTemplate = (
+    overlay: AdvancedCameraCardVigilOverlay,
+  ): HTMLElement => {
+    const host = document.createElement('div');
+    litRender(
+      (
+        overlay as unknown as {
+          render: () => unknown;
+        }
+      ).render(),
+      host,
+    );
+    return host;
+  };
+
+  const getButtonByText = (host: HTMLElement, label: string): HTMLButtonElement | null =>
+    [...host.querySelectorAll('button')].find((button) =>
+      (button.textContent ?? '').includes(label),
+    ) ?? null;
+
+  it('confirmed_review_renders_visible_saved_state', () => {
+    const overlay = document.createElement(
+      'advanced-camera-card-vigil-overlay',
+    ) as AdvancedCameraCardVigilOverlay;
+    overlay.hass = {} as AdvancedCameraCardVigilOverlay['hass'];
+    overlay.row = confirmedCowRow;
+
+    const text = templateText(
+      (
+        overlay as unknown as {
+          render: () => unknown;
+        }
+      ).render(),
+    );
+
+    expect(text).toContain('Confirmed');
+    expect(text).toContain('saved locally');
+  });
+
   it('row_change_clears_local_action_and_why_state', () => {
     const overlay = document.createElement(
       'advanced-camera-card-vigil-overlay',
@@ -314,37 +384,75 @@ describe('AdvancedCameraCardVigilOverlay', () => {
     });
   });
 
-  it('clip_action_opens_the_selected_detection_clip_from_review', () => {
+  const createEventReviewView = (
+    mediaType: ViewMediaType,
+    cameraID = 'camera.cow_shed',
+  ): View =>
+    new View({
+      view: 'media',
+      camera: cameraID,
+      query: new EventMediaQuery([
+        {
+          type: QueryType.Event,
+          cameraIDs: new Set([cameraID]),
+          ...(mediaType === ViewMediaType.Clip
+            ? { hasClip: true }
+            : { hasSnapshot: true }),
+        },
+      ]),
+    });
+
+  it('clip_action_opens_the_selected_detection_clip_through_the_event_query', async () => {
     const overlay = document.createElement(
       'advanced-camera-card-vigil-overlay',
     ) as AdvancedCameraCardVigilOverlay;
     overlay.row = cowShedRow;
     const setViewByParameters = vi.fn();
+    const setViewByParametersWithExistingQuery = vi.fn();
     (
       overlay as unknown as {
         cameraID: string;
+        mediaType: ViewMediaType;
         viewManagerEpoch: {
-          manager: { setViewByParameters: typeof setViewByParameters };
+          manager: {
+            getView: () => View;
+            setViewByParameters: typeof setViewByParameters;
+            setViewByParametersWithExistingQuery: typeof setViewByParametersWithExistingQuery;
+          };
         };
       }
     ).cameraID = 'camera.cow_shed';
     (
       overlay as unknown as {
+        mediaType: ViewMediaType;
+      }
+    ).mediaType = ViewMediaType.Snapshot;
+    (
+      overlay as unknown as {
         viewManagerEpoch: {
-          manager: { setViewByParameters: typeof setViewByParameters };
+          manager: {
+            getView: () => View;
+            setViewByParameters: typeof setViewByParameters;
+            setViewByParametersWithExistingQuery: typeof setViewByParametersWithExistingQuery;
+          };
         };
       }
     ).viewManagerEpoch = {
-      manager: { setViewByParameters },
+      manager: {
+        getView: () => createEventReviewView(ViewMediaType.Snapshot),
+        setViewByParameters,
+        setViewByParametersWithExistingQuery,
+      },
     };
 
-    (
+    await (
       overlay as unknown as {
-        _showClip: () => void;
+        _showClip: () => Promise<void>;
       }
     )._showClip();
 
-    const call = setViewByParameters.mock.calls[0]?.[0];
+    expect(setViewByParameters).not.toHaveBeenCalled();
+    const call = setViewByParametersWithExistingQuery.mock.calls[0]?.[0];
     expect(call?.params?.view).toBe('media');
     expect(call?.params?.camera).toBe('camera.cow_shed');
     expect(call?.params?.query).toBeInstanceOf(EventMediaQuery);
@@ -352,9 +460,191 @@ describe('AdvancedCameraCardVigilOverlay', () => {
       hasClip: true,
       type: QueryType.Event,
     });
-    const selected = call?.params?.queryResults.getSelectedResult();
-    expect(selected?.getMediaType()).toBe(ViewMediaType.Clip);
-    expect(selected?.getID()).toBe(cowShedRow.observation_id);
+    expect(call?.params?.query.getQuery()[0]).not.toHaveProperty('hasSnapshot');
+    expect(call?.queryExecutorOptions?.selectResult).toEqual({
+      id: cowShedRow.observation_id,
+    });
+    expect(
+      call?.queryExecutorOptions?.rejectResults(new QueryResults()),
+    ).toBe(true);
+    expect(
+      call?.queryExecutorOptions?.rejectResults(
+        new QueryResults({
+          results: [
+            new VigilEventViewMedia(
+              ViewMediaType.Snapshot,
+              'camera.cow_shed',
+              cowShedRow,
+            ),
+          ],
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      call?.queryExecutorOptions?.rejectResults(
+        new QueryResults({
+          results: [
+            new VigilEventViewMedia(
+              ViewMediaType.Clip,
+              'camera.cow_shed',
+              { ...cowShedRow, observation_id: 'obs-other' },
+            ),
+          ],
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      call?.queryExecutorOptions?.rejectResults(
+        new QueryResults({
+          results: [
+            new VigilEventViewMedia(
+              ViewMediaType.Clip,
+              'camera.cow_shed',
+              cowShedRow,
+            ),
+          ],
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it('snapshot_review_renders_open_clip_instead_of_back_to_snapshot', () => {
+    const overlay = document.createElement(
+      'advanced-camera-card-vigil-overlay',
+    ) as AdvancedCameraCardVigilOverlay;
+    overlay.hass = {} as AdvancedCameraCardVigilOverlay['hass'];
+    overlay.row = cowShedRow;
+    (overlay as unknown as { mediaType: ViewMediaType }).mediaType =
+      ViewMediaType.Snapshot;
+    overlay.viewManagerEpoch = {
+      manager: {
+        getView: () => createEventReviewView(ViewMediaType.Snapshot),
+        setViewByParameters: vi.fn(),
+        setViewByParametersWithExistingQuery: vi.fn(),
+      },
+    } as unknown as AdvancedCameraCardVigilOverlay['viewManagerEpoch'];
+
+    const text = templateText(
+      (
+        overlay as unknown as {
+          render: () => unknown;
+        }
+      ).render(),
+    );
+
+    expect(text).toContain('Open clip');
+    expect(text).not.toContain('Back to snapshot');
+  });
+
+  it('clip_review_renders_back_to_snapshot_instead_of_open_clip', () => {
+    const overlay = document.createElement(
+      'advanced-camera-card-vigil-overlay',
+    ) as AdvancedCameraCardVigilOverlay;
+    overlay.hass = {} as AdvancedCameraCardVigilOverlay['hass'];
+    overlay.row = cowShedRow;
+    (overlay as unknown as { mediaType: ViewMediaType }).mediaType =
+      ViewMediaType.Clip;
+    overlay.viewManagerEpoch = {
+      manager: {
+        getView: () => createEventReviewView(ViewMediaType.Clip),
+        setViewByParameters: vi.fn(),
+        setViewByParametersWithExistingQuery: vi.fn(),
+      },
+    } as unknown as AdvancedCameraCardVigilOverlay['viewManagerEpoch'];
+
+    const text = templateText(
+      (
+        overlay as unknown as {
+          render: () => unknown;
+        }
+      ).render(),
+    );
+
+    expect(text).toContain('Back to snapshot');
+    expect(text).not.toContain('Open clip');
+  });
+
+  it('back_to_snapshot_button_returns_the_selected_detection_to_the_query_backed_detector_image', async () => {
+    const overlay = document.createElement(
+      'advanced-camera-card-vigil-overlay',
+    ) as AdvancedCameraCardVigilOverlay;
+    overlay.hass = {} as AdvancedCameraCardVigilOverlay['hass'];
+    overlay.row = cowShedRow;
+    overlay.cameraID = 'camera.cow_shed';
+    (overlay as unknown as { mediaType: ViewMediaType }).mediaType =
+      ViewMediaType.Clip;
+    const setViewByParametersWithExistingQuery = vi.fn();
+    overlay.viewManagerEpoch = {
+      manager: {
+        getView: () => createEventReviewView(ViewMediaType.Clip),
+        setViewByParameters: vi.fn(),
+        setViewByParametersWithExistingQuery,
+      },
+    } as unknown as AdvancedCameraCardVigilOverlay['viewManagerEpoch'];
+
+    const host = renderOverlayTemplate(overlay);
+    const button = getButtonByText(host, 'Back to snapshot');
+    expect(button).not.toBeNull();
+    if (!button) {
+      return;
+    }
+    button.click();
+    await Promise.resolve();
+
+    const call = setViewByParametersWithExistingQuery.mock.calls[0]?.[0];
+    expect(call?.params?.view).toBe('media');
+    expect(call?.params?.camera).toBe('camera.cow_shed');
+    expect(call?.params?.query).toBeInstanceOf(EventMediaQuery);
+    expect(call?.params?.query.getQuery()[0]).toMatchObject({
+      hasSnapshot: true,
+      type: QueryType.Event,
+    });
+    expect(call?.params?.query.getQuery()[0]).not.toHaveProperty('hasClip');
+    expect(call?.queryExecutorOptions?.selectResult).toEqual({
+      id: cowShedRow.observation_id,
+    });
+    expect(
+      call?.queryExecutorOptions?.rejectResults(new QueryResults()),
+    ).toBe(true);
+    expect(
+      call?.queryExecutorOptions?.rejectResults(
+        new QueryResults({
+          results: [
+            new VigilEventViewMedia(
+              ViewMediaType.Clip,
+              'camera.cow_shed',
+              cowShedRow,
+            ),
+          ],
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      call?.queryExecutorOptions?.rejectResults(
+        new QueryResults({
+          results: [
+            new VigilEventViewMedia(
+              ViewMediaType.Snapshot,
+              'camera.cow_shed',
+              { ...cowShedRow, observation_id: 'obs-other' },
+            ),
+          ],
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      call?.queryExecutorOptions?.rejectResults(
+        new QueryResults({
+          results: [
+            new VigilEventViewMedia(
+              ViewMediaType.Snapshot,
+              'camera.cow_shed',
+              cowShedRow,
+            ),
+          ],
+        }),
+      ),
+    ).toBe(false);
   });
 
   it('why_action_toggles_detail_closed_on_second_click', async () => {

@@ -45,11 +45,12 @@ describe('AdvancedCameraCardViewerProvider Vigil rendering', () => {
   const createProvider = (
     media: VigilEventViewMedia,
     cameraID = media.getCameraID() ?? 'camera.cow_shed',
+    hass = createHASS(),
   ): AdvancedCameraCardViewerProvider => {
     const provider = document.createElement(
       'advanced-camera-card-viewer-provider',
     ) as AdvancedCameraCardViewerProvider;
-    provider.hass = createHASS();
+    provider.hass = hass;
     provider.viewerConfig = viewerConfigSchema.parse({
       lazy_load: false,
       zoomable: false,
@@ -74,9 +75,62 @@ describe('AdvancedCameraCardViewerProvider Vigil rendering', () => {
     return provider;
   };
 
+  const createProviderWithPresetURL = (
+    media: VigilEventViewMedia,
+    url: string,
+    cameraID = media.getCameraID() ?? 'camera.cow_shed',
+  ): AdvancedCameraCardViewerProvider => {
+    const provider = document.createElement(
+      'advanced-camera-card-viewer-provider',
+    ) as AdvancedCameraCardViewerProvider;
+    (
+      provider as unknown as {
+        _setURL: () => Promise<void>;
+      }
+    )._setURL = vi.fn();
+    provider.hass = createHASS();
+    provider.viewerConfig = viewerConfigSchema.parse({
+      lazy_load: false,
+      zoomable: false,
+    });
+    provider.media = media;
+    provider.cameraManager = createCameraManager(
+      createStore([
+        {
+          cameraID,
+          config: createCameraConfig({
+            engine: 'vigil',
+            vigil: { classes: ['cow', 'goat'] },
+          }),
+        },
+      ]),
+    );
+    (
+      provider as unknown as {
+        _lazyLoadController: { setConfiguration: (lazyLoad: boolean) => void };
+        _url: string;
+      }
+    )._lazyLoadController.setConfiguration(false);
+    (
+      provider as unknown as {
+        _url: string;
+      }
+    )._url = url;
+    return provider;
+  };
+
   const templateText = (value: unknown): string => {
-    if (!value || typeof value !== 'object') {
+    if (value === null || value === undefined) {
       return '';
+    }
+    if (typeof value === 'string') {
+      return value;
+    }
+    if (Array.isArray(value)) {
+      return value.map((item) => templateText(item)).join('');
+    }
+    if (typeof value !== 'object') {
+      return String(value);
     }
     const template = value as {
       strings?: Iterable<string>;
@@ -169,6 +223,59 @@ describe('AdvancedCameraCardViewerProvider Vigil rendering', () => {
     expect(text).not.toContain('advanced-camera-card-progress-indicator');
   });
 
+  it.each([
+    ['box-direct', 'http://vigil-box.local/media/snap-1.png'],
+    ['same-origin raw media', '/media/snap-1.png'],
+    ['wrong HA proxy', '/api/other/media/snap-1.png'],
+  ])(
+    'vigil_snapshot_review_rejects_%s_source',
+    (_name, unsafeURL) => {
+      const media = new VigilEventViewMedia(
+        ViewMediaType.Snapshot,
+        'camera.cow_shed',
+        cowShedRow,
+        unsafeURL,
+      );
+
+      const provider = createProviderWithPresetURL(media, unsafeURL);
+      const rendered = (
+        provider as unknown as {
+          render: () => unknown;
+        }
+      ).render();
+      const text = templateText(rendered);
+
+      expect(text).toContain('advanced-camera-card-message');
+      expect(text).toContain('advanced-camera-card-vigil-overlay');
+      expect(text).not.toContain(unsafeURL);
+    },
+  );
+
+  it.each([
+    ['box-direct', 'http://vigil-box.local/media/clip-1.mp4'],
+    ['same-origin raw media', '/media/clip-1.mp4'],
+    ['wrong HA proxy', '/api/other/media/clip-1.mp4'],
+  ])('vigil_clip_review_rejects_%s_source', (_name, unsafeURL) => {
+    const media = new VigilEventViewMedia(
+      ViewMediaType.Clip,
+      'camera.cow_shed',
+      cowShedRow,
+      '/api/vigil/media/snap-1.png?authSig=signed',
+    );
+
+    const provider = createProviderWithPresetURL(media, unsafeURL);
+    const rendered = (
+      provider as unknown as {
+        render: () => unknown;
+      }
+    ).render();
+    const text = templateText(rendered);
+
+    expect(text).toContain('advanced-camera-card-message');
+    expect(text).toContain('advanced-camera-card-vigil-overlay');
+    expect(text).not.toContain(unsafeURL);
+  });
+
   it('missing_clip_keeps_review_overlay_visible_with_media_error', () => {
     const media = new VigilEventViewMedia(
       ViewMediaType.Clip,
@@ -222,6 +329,89 @@ describe('AdvancedCameraCardViewerProvider Vigil rendering', () => {
     expect(mediaContainerClose).toBeGreaterThan(-1);
     expect(reviewPanel).toBeGreaterThan(mediaContainerClose);
     expect(overlay).toBeGreaterThan(reviewPanel);
+  });
+
+  it('vigil_snapshot_review_uses_the_signed_ha_vigil_proxy_source', async () => {
+    const media = new VigilEventViewMedia(
+      ViewMediaType.Snapshot,
+      'camera.cow_shed',
+      cowShedRow,
+      '/api/vigil/media/snap-1.png?authSig=signed',
+    );
+    const provider = createProvider(media);
+
+    await (
+      provider as unknown as {
+        _setURL: () => Promise<void>;
+      }
+    )._setURL();
+
+    expect(
+      (
+        provider as unknown as {
+          _url: string | null;
+        }
+      )._url,
+    ).toBe('/api/vigil/media/snap-1.png?authSig=signed');
+  });
+
+  it('vigil_clip_review_resolves_to_the_ha_vigil_proxy_source', async () => {
+    const media = new VigilEventViewMedia(
+      ViewMediaType.Clip,
+      'camera.cow_shed',
+      cowShedRow,
+      '/api/vigil/media/snap-1.png?authSig=signed',
+    );
+    const hass = createHASS();
+    vi.mocked(hass.callWS).mockResolvedValue({
+      url: '/api/vigil/media/clip-1.mp4?authSig=signed',
+      mime_type: 'video/mp4',
+    });
+    const provider = createProvider(media, 'camera.cow_shed', hass);
+
+    await (
+      provider as unknown as {
+        _setURL: () => Promise<void>;
+      }
+    )._setURL();
+
+    expect(hass.callWS).toHaveBeenCalledWith({
+      type: 'media_source/resolve_media',
+      media_content_id: 'media-source://vigil/clip-1.mp4',
+    });
+    expect(
+      (
+        provider as unknown as {
+          _url: string | null;
+        }
+      )._url,
+    ).toBe('/api/vigil/media/clip-1.mp4?authSig=signed');
+  });
+
+  it('vigil_review_panel_receives_the_current_media_type', () => {
+    for (const [mediaType, row] of [
+      [ViewMediaType.Snapshot, cowShedRow],
+      [ViewMediaType.Clip, noClipRow],
+    ] as const) {
+      const media = new VigilEventViewMedia(
+        mediaType,
+        'camera.cow_shed',
+        row,
+        '/api/vigil/media/snap-1.png?authSig=signed',
+      );
+      const provider = createProvider(media);
+
+      const rendered = (
+        provider as unknown as {
+          _renderVigilReviewPanel: () => unknown;
+        }
+      )._renderVigilReviewPanel();
+      const text = templateText(rendered);
+
+      expect(text).toContain('advanced-camera-card-vigil-overlay');
+      expect(text).toContain('.mediaType=');
+      expect(text).toContain(mediaType);
+    }
   });
 
   it('no_clip_vigil_snapshot_does_not_switch_to_unrelated_clip', async () => {
