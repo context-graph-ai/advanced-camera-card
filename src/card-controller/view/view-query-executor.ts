@@ -92,7 +92,10 @@ export class ViewQueryExecutor {
 
     switch (view.view) {
       case 'live':
-        if (config.live.controls.thumbnails.mode !== 'none') {
+        if (
+          config.live.controls.thumbnails.mode !== 'none' &&
+          !this._liveViewIncludesVigilCamera(view)
+        ) {
           viewModifiers.push(
             ...(await executeMediaQuery(
               config.live.controls.thumbnails.media_type === 'recordings'
@@ -127,8 +130,24 @@ export class ViewQueryExecutor {
     viewModifiers.push(...this._getTimelineWindowViewModifier(view));
     viewModifiers.push(
       ...this._getSeekTimeModifier(queryExecutorOptions?.selectResult?.time?.time),
-    );
+      );
     return viewModifiers;
+  }
+
+  protected _liveViewIncludesVigilCamera(view: View): boolean {
+    const store = this._api.getCameraManager().getStore();
+    const cameraIDs = view.isGrid()
+      ? store.getCameraIDs()
+      : view.camera
+        ? store.getAllDependentCameras(view.camera)
+        : new Set<string>();
+
+    for (const cameraID of cameraIDs) {
+      if (store.getCameraConfig(cameraID)?.engine === 'vigil') {
+        return true;
+      }
+    }
+    return false;
   }
 
   protected _getTimelineWindowViewModifier(view: View): ViewModifier[] {
