@@ -21,6 +21,7 @@ import {
   cowShedRow,
   createVigilQuery,
   createVigilResults,
+  laterMatchedRoshanRow,
   noClipRow,
   serverOrderedRows,
 } from './fixtures';
@@ -179,6 +180,26 @@ describe('VigilCameraManagerEngine', () => {
     expect(media[0].getScore()).toBe(0.71);
     expect(media[0].getWhere()).toEqual(['drive']);
     expect(media[0].getThumbnail()).toBe('/api/vigil/media/snap-1.png');
+  });
+
+  it('event_media_prefers_server_entity_name_for_owner_visible_labels', () => {
+    const named = new VigilEventViewMedia(
+      ViewMediaType.Snapshot,
+      'cow_shed',
+      laterMatchedRoshanRow,
+    );
+    const unknown = new VigilEventViewMedia(
+      ViewMediaType.Snapshot,
+      'cow_shed',
+      cowShedRow,
+    );
+
+    expect(named.getTitle()).toBe('Roshan 71');
+    expect(named.getWhat()).toEqual(['Roshan']);
+    expect(named.getTitle()).not.toContain('person');
+    expect(named.getWhat()).not.toEqual(['person']);
+    expect(unknown.getTitle()).toBe('person 71');
+    expect(unknown.getWhat()).toEqual(['person']);
   });
 
   it('feed_filters_to_one_camera_and_is_one_site_cross_camera', () => {

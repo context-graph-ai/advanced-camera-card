@@ -11,6 +11,8 @@ import {
   confirmedCowRow,
   correctedCowRow,
   cowShedRow,
+  enrolledSourceMaxRow,
+  enrolledSourceRoshanRow,
   serverOrderedRows,
 } from '../../camera-manager/vigil/fixtures';
 import { createHASS } from '../../test-utils';
@@ -300,6 +302,129 @@ describe('VigilCorrectionsOverlayController', () => {
     }
   });
 
+  it('enroll_as_confirms_only_server_enroll_correction_and_matching_name', async () => {
+    vi.useFakeTimers();
+    try {
+      const hass = createHASS();
+      vi.mocked(hass.callWS).mockResolvedValue([enrolledSourceRoshanRow]);
+
+      const action = createController().enrollAs(hass, cowShedRow, 'Roshan');
+
+      expect(publishedPayload(hass)).toEqual({
+        detection_id: 'obs-7f3a',
+        correction_type: 'enroll',
+        label: 'Roshan',
+      });
+
+      await vi.advanceTimersByTimeAsync(5000);
+      const result = await action;
+
+      expect(hass.callWS).toHaveBeenCalledWith({
+        type: 'vigil/events/list',
+        limit: 500,
+      });
+      expect(result.state).toBe(VigilCorrectionActionState.Done);
+      expect(result.rowState).toEqual({
+        state: 'enrolled',
+        toLabel: 'Roshan',
+        currentCorrection: 'Enroll',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('enroll_as_confirms_arbitrary_server_enrolled_name_not_only_roshan', async () => {
+    vi.useFakeTimers();
+    try {
+      const hass = createHASS();
+      vi.mocked(hass.callWS).mockResolvedValue([enrolledSourceMaxRow]);
+
+      const action = createController().enrollAs(hass, cowShedRow, 'Max');
+
+      expect(publishedPayload(hass)).toEqual({
+        detection_id: 'obs-7f3a',
+        correction_type: 'enroll',
+        label: 'Max',
+      });
+
+      await vi.advanceTimersByTimeAsync(5000);
+      const result = await action;
+
+      expect(result.state).toBe(VigilCorrectionActionState.Done);
+      expect(result.rowState).toEqual({
+        state: 'enrolled',
+        toLabel: 'Max',
+        currentCorrection: 'Enroll',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('enroll_as_does_not_confirm_from_matching_name_without_enroll_readback', async () => {
+    vi.useFakeTimers();
+    try {
+      const hass = createHASS();
+      vi.mocked(hass.callWS).mockResolvedValue([
+        {
+          ...enrolledSourceRoshanRow,
+          confirmed: false,
+          current_correction: null,
+          entity_name: 'Roshan',
+        },
+      ]);
+
+      const action = createController().enrollAs(hass, cowShedRow, 'Roshan');
+
+      expect(publishedPayload(hass)).toEqual({
+        detection_id: 'obs-7f3a',
+        correction_type: 'enroll',
+        label: 'Roshan',
+      });
+
+      await vi.advanceTimersByTimeAsync(5000);
+      const result = await action;
+
+      expect(result.state).toBe(VigilCorrectionActionState.CouldNotConfirm);
+      expect(result.rowState).not.toEqual({
+        state: 'enrolled',
+        toLabel: 'Roshan',
+        currentCorrection: 'Enroll',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('enroll_as_does_not_confirm_from_enroll_readback_with_wrong_server_name', async () => {
+    vi.useFakeTimers();
+    try {
+      const hass = createHASS();
+      vi.mocked(hass.callWS).mockResolvedValue([enrolledSourceMaxRow]);
+
+      const action = createController().enrollAs(hass, cowShedRow, 'Roshan');
+
+      expect(publishedPayload(hass)).toEqual({
+        detection_id: 'obs-7f3a',
+        correction_type: 'enroll',
+        label: 'Roshan',
+      });
+
+      await vi.advanceTimersByTimeAsync(5000);
+      const result = await action;
+
+      expect(result.state).toBe(VigilCorrectionActionState.CouldNotConfirm);
+      expect(result.rowState).not.toEqual({
+        state: 'enrolled',
+        toLabel: 'Roshan',
+        currentCorrection: 'Enroll',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('publish_failure_shows_couldnt_confirm_never_false_done', async () => {
     const hass = createHASS();
     vi.mocked(hass.callService).mockRejectedValueOnce(new Error('publish failed'));
@@ -413,7 +538,12 @@ describe('VigilCorrectionsOverlayController', () => {
   });
 
   it('needs_review_filter_is_default_selected_view_with_count', () => {
-    expect(createController().getDefaultFilter(serverOrderedRows)).toEqual({
+    expect(
+      createController().getDefaultFilter([
+        ...serverOrderedRows,
+        enrolledSourceRoshanRow,
+      ]),
+    ).toEqual({
       selected: 'needs_review',
       needsReviewCount: 1,
     });

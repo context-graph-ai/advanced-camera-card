@@ -13,8 +13,12 @@ import {
   confirmedCowRow,
   correctedCowRow,
   cowShedRow,
+  enrolledSourceRoshanRow,
+  laterMatchedRoshanRow,
   forestRow,
 } from '../../camera-manager/vigil/fixtures';
+import { VigilCorrectionActionState } from '../../../src/components-lib/vigil/corrections-overlay-controller';
+import { createHASS } from '../../test-utils';
 
 // @vitest-environment jsdom
 describe('AdvancedCameraCardVigilOverlay', () => {
@@ -201,6 +205,128 @@ describe('AdvancedCameraCardVigilOverlay', () => {
       state: VigilDurableReviewState.Corrected,
       currentCorrection: 'WrongClass',
     });
+  });
+
+  it('same_detection_entity_name_authority_change_clears_local_action_and_why_state', () => {
+    const overlay = document.createElement(
+      'advanced-camera-card-vigil-overlay',
+    ) as AdvancedCameraCardVigilOverlay;
+    const unnamedRow = {
+      ...laterMatchedRoshanRow,
+      entity_name: null,
+    };
+    const namedRow = {
+      ...laterMatchedRoshanRow,
+      entity_name: 'Roshan',
+    };
+    overlay.row = unnamedRow;
+    const internals = overlay as unknown as {
+      _actionResult: unknown;
+      _actionResultRowSignature: string | null;
+      _why: unknown;
+      _whyRowSignature: string | null;
+      _pickerOpen: boolean;
+      _otherLabel: string;
+      _rowAuthoritySignature: (row?: unknown) => string;
+      _getRowState: () => { toLabel?: string | null };
+      willUpdate: (changedProperties: Map<string, unknown>) => void;
+    };
+    internals._actionResult = {
+      state: 'done',
+      pickerOpen: false,
+      label: 'Confirmed',
+      rowState: {
+        state: VigilDurableReviewState.Confirmed,
+        currentCorrection: 'Identity',
+      },
+    };
+    internals._actionResultRowSignature = internals._rowAuthoritySignature(unnamedRow);
+    internals._why = {
+      state: 'ready',
+      stateLabel: 'Why',
+      renderedText: '{"recognition":{"name":null}}',
+    };
+    internals._whyRowSignature = internals._rowAuthoritySignature(unnamedRow);
+    internals._pickerOpen = true;
+    internals._otherLabel = 'Max';
+
+    overlay.row = namedRow;
+    internals.willUpdate(new Map([['row', unnamedRow]]));
+
+    expect(internals._rowAuthoritySignature(namedRow)).not.toBe(
+      internals._rowAuthoritySignature(unnamedRow),
+    );
+    expect(internals._actionResult).toBeNull();
+    expect(internals._why).toBeNull();
+    expect(internals._pickerOpen).toBe(false);
+    expect(internals._otherLabel).toBe('');
+    expect(internals._getRowState()).toMatchObject({
+      toLabel: 'Roshan',
+    });
+  });
+
+  it('name_button_prompts_and_runs_server_enroll_from_the_visible_overlay', async () => {
+    const overlay = document.createElement(
+      'advanced-camera-card-vigil-overlay',
+    ) as AdvancedCameraCardVigilOverlay;
+    const hass = createHASS();
+    overlay.hass = hass;
+    overlay.row = cowShedRow;
+    const prompt = vi.spyOn(window, 'prompt').mockReturnValue('  Roshan  ');
+    const internals = overlay as unknown as {
+      _actionResult: unknown;
+      _correctionsController: {
+        enrollAs: (
+          hass: AdvancedCameraCardVigilOverlay['hass'],
+          row: typeof cowShedRow,
+          label: string,
+        ) => Promise<unknown>;
+      };
+    };
+    const enrollAs = vi
+      .spyOn(internals._correctionsController, 'enrollAs')
+      .mockResolvedValue({
+        state: VigilCorrectionActionState.Done,
+        label: 'Roshan',
+        rowState: {
+          state: 'enrolled',
+          toLabel: 'Roshan',
+          currentCorrection: 'Enroll',
+        },
+        rows: [enrolledSourceRoshanRow],
+        pickerOpen: false,
+      });
+
+    try {
+      const host = renderOverlayTemplate(overlay);
+      const button = getButtonByText(host, 'Name...');
+      expect(button).not.toBeNull();
+      if (!button) {
+        return;
+      }
+
+      button.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      await new Promise<void>((resolve) => {
+        window.setTimeout(resolve, 0);
+      });
+
+      expect(prompt).toHaveBeenCalledWith(
+        expect.stringContaining('future sightings'),
+      );
+      expect(enrollAs).toHaveBeenCalledWith(hass, cowShedRow, 'Roshan');
+      expect(internals._actionResult).toMatchObject({
+        state: 'done',
+        rowState: {
+          state: 'enrolled',
+          toLabel: 'Roshan',
+          currentCorrection: 'Enroll',
+        },
+      });
+    } finally {
+      prompt.mockRestore();
+    }
   });
 
   it('pending_correction_result_stays_bound_to_original_row', async () => {

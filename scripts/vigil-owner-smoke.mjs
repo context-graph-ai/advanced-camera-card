@@ -18,6 +18,12 @@ const CHROME_USER_DATA_DIR =
 const CHROME_PORT = Number(process.env.CHROME_PORT ?? '9223');
 const HEADLESS = process.env.CHROME_HEADLESS !== '0';
 const SCREENSHOT_DIR = process.env.SCREENSHOT_DIR ?? '';
+const ENROLL_NAME = process.env.VIGIL_SMOKE_ENROLL_NAME?.trim();
+if (!ENROLL_NAME) {
+  throw new Error(
+    'Set VIGIL_SMOKE_ENROLL_NAME for this run, for example Roshan or Max',
+  );
+}
 
 const targetURL = new URL(DASHBOARD_PATH, HA_URL).toString();
 const haOrigin = new URL(HA_URL).origin;
@@ -234,6 +240,21 @@ const pageHelpers = String.raw`
     element.click();
     return { tag: element.tagName, className: element.className, text: text(element).slice(0, 120) };
   };
+  const feedItemFor = (element) => element.closest?.('.vigil-feed-strip__item') ?? element;
+  const feedButtonInfo = (button) => {
+    const item = feedItemFor(button);
+    return {
+      tag: button.tagName,
+      className: button.className,
+      text: text(item).slice(0, 200),
+      itemText: text(item),
+    };
+  };
+  const clickFeedButton = (button) => {
+    button.scrollIntoView({ block: 'center', inline: 'center' });
+    button.click();
+    return feedButtonInfo(button);
+  };
   const visibleImages = () => all()
     .filter((element) => element.tagName.toLowerCase() === 'img' && visible(element))
     .map((element) => {
@@ -269,6 +290,19 @@ const pageHelpers = String.raw`
   window.__vigilSmoke = {
     text: () => pageText(),
     count: (selector) => all().filter((element) => element.matches?.(selector) && visible(element)).length,
+    feedRows: () => all()
+      .filter((element) => element.tagName.toLowerCase() === 'advanced-camera-card-vigil-feed-strip')
+      .flatMap((element) => element._feed?.rows?.map((row) => row.row) ?? []),
+    firstFeedRow: () => window.__vigilSmoke.feedRows()[0] ?? null,
+    hassEvents: async () => {
+      const host = all().find((element) => element.hass && typeof element.hass.callWS === 'function');
+      if (!host) throw new Error('No Home Assistant-backed Vigil element found');
+      return await host.hass.callWS({ type: 'vigil/events/list', limit: 500 });
+    },
+    hassEventRow: async (observationID) => {
+      const rows = await window.__vigilSmoke.hassEvents();
+      return rows.find((row) => row.observation_id === observationID) ?? null;
+    },
     clickByText: (needle) => {
       const lower = needle.toLowerCase();
       const candidates = all().filter((element) => {
@@ -281,12 +315,67 @@ const pageHelpers = String.raw`
       if (!candidates.length) return null;
       return click(candidates[0]);
     },
+    clickByTextWithPrompt: (needle, promptValue) => {
+      const originalPrompt = window.prompt;
+      const prompts = [];
+      window.prompt = (message) => {
+        prompts.push(String(message ?? ''));
+        return promptValue;
+      };
+      try {
+        const lower = needle.toLowerCase();
+        const candidates = all().filter((element) => {
+          if (!visible(element)) return false;
+          const tag = element.tagName.toLowerCase();
+          const role = element.getAttribute('role');
+          if (!['button', 'a'].includes(tag) && role !== 'button') return false;
+          return text(element).toLowerCase().includes(lower);
+        });
+        if (!candidates.length) return { clicked: null, prompts };
+        return { clicked: click(candidates[0]), prompts };
+      } finally {
+        window.prompt = originalPrompt;
+      }
+    },
     clickFirstDetection: () => {
       const candidates = all().filter((element) =>
         element.matches?.('.vigil-feed-strip__thumb-button') && visible(element)
       );
       if (!candidates.length) return null;
-      return click(candidates[0]);
+      return clickFeedButton(candidates[0]);
+    },
+    clickDetectionByObservationID: (observationID) => {
+      const rows = window.__vigilSmoke.feedRows();
+      const index = rows.findIndex((row) => row.observation_id === observationID);
+      if (index < 0) return null;
+      const candidates = all().filter((element) =>
+        element.matches?.('.vigil-feed-strip__thumb-button') && visible(element)
+      );
+      if (!candidates[index]) return null;
+      return clickFeedButton(candidates[index]);
+    },
+    firstDetectionText: () => {
+      const candidate = all().find((element) =>
+        element.matches?.('.vigil-feed-strip__thumb-button') && visible(element)
+      );
+      return candidate ? feedButtonInfo(candidate).itemText : '';
+    },
+    detectionTextByObservationID: (observationID) => {
+      const rows = window.__vigilSmoke.feedRows();
+      const index = rows.findIndex((row) => row.observation_id === observationID);
+      if (index < 0) return '';
+      const candidates = all().filter((element) =>
+        element.matches?.('.vigil-feed-strip__thumb-button') && visible(element)
+      );
+      return candidates[index] ? feedButtonInfo(candidates[index]).itemText : '';
+    },
+    namedDetectionText: (name) => {
+      const candidate = all().find((element) =>
+        element.matches?.('.vigil-feed-strip__thumb-button') &&
+        visible(element) &&
+        text(feedItemFor(element)).includes(name)
+      );
+      return candidate ? feedButtonInfo(candidate).itemText : '';
     },
     snapshot: () => ({
       text: pageText(),
@@ -438,9 +527,23 @@ const main = async () => {
     await waitFor(cdp, 'detection thumbnail', async () => {
       return await runtime(cdp, 'window.__vigilSmoke.count(".vigil-feed-strip__thumb-button")');
     });
+    const sourceRow = await runtime(cdp, 'window.__vigilSmoke.firstFeedRow()');
+    if (!sourceRow?.observation_id) {
+      throw new Error('No Vigil event row was available before enrollment');
+    }
+    if (sourceRow.entity_name) {
+      throw new Error(
+        `The smoke must start from an unknown detection, but the selected server row already had entity_name=${sourceRow.entity_name}`,
+      );
+    }
     const detection = await runtime(cdp, 'window.__vigilSmoke.clickFirstDetection()');
     if (!detection) {
       throw new Error('No visible Vigil detection thumbnail was available to click');
+    }
+    if (detection.itemText.includes(ENROLL_NAME)) {
+      throw new Error(
+        `The smoke must start from an unknown detection, but the selected feed row already contained ${ENROLL_NAME}: ${detection.itemText}`,
+      );
     }
     await waitFor(cdp, 'snapshot review panel', async () => {
       const state = await runtime(cdp, 'window.__vigilSmoke.snapshot()');
@@ -471,11 +574,75 @@ const main = async () => {
       return state.whyDetails === 0;
     }, 10000);
 
-    await clickText(cdp, 'Looks right');
-    await waitFor(cdp, 'confirmed badge', async () => {
+    const enrollResult = await runtime(
+      cdp,
+      `window.__vigilSmoke.clickByTextWithPrompt(${JSON.stringify('Name...')}, ${JSON.stringify(ENROLL_NAME)})`,
+    );
+    if (!enrollResult?.clicked) {
+      throw new Error('Could not click the visible Name... enrollment button');
+    }
+    if (!enrollResult.prompts?.some((message) => message.includes('future sightings'))) {
+      throw new Error(
+        `Name... did not show the expected enrollment prompt: ${JSON.stringify(enrollResult.prompts)}`,
+      );
+    }
+    await waitFor(cdp, `${ENROLL_NAME} enrollment readback`, async () => {
       const state = await runtime(cdp, 'window.__vigilSmoke.snapshot()');
-      return state.text.includes('Confirmed') && state.text.includes('saved locally');
-    }, 10000);
+      const serverRow = await runtime(
+        cdp,
+        `window.__vigilSmoke.hassEventRow(${JSON.stringify(sourceRow.observation_id)})`,
+      );
+      const rowText = await runtime(
+        cdp,
+        `window.__vigilSmoke.firstDetectionText()`,
+      );
+      return (
+        serverRow?.current_correction === 'Enroll' &&
+        serverRow?.entity_name === ENROLL_NAME &&
+        rowText.includes(ENROLL_NAME) &&
+        !state.text.includes('Could not confirm')
+      );
+    }, 15000);
+    await capture(cdp, '03-enrolled-readback');
+
+    await cdp.send('Page.reload', { ignoreCache: true });
+    await waitFor(cdp, `${ENROLL_NAME} survives dashboard reload`, async () => {
+      await runtime(cdp, pageHelpers);
+      const serverRow = await runtime(
+        cdp,
+        `window.__vigilSmoke.hassEventRow(${JSON.stringify(sourceRow.observation_id)})`,
+      );
+      const rowText = await runtime(
+        cdp,
+        `window.__vigilSmoke.detectionTextByObservationID(${JSON.stringify(sourceRow.observation_id)})`,
+      );
+      return (
+        serverRow?.current_correction === 'Enroll' &&
+        serverRow?.entity_name === ENROLL_NAME &&
+        rowText.includes(ENROLL_NAME)
+      );
+    }, 30000);
+    const namedDetection = await runtime(
+      cdp,
+      `window.__vigilSmoke.clickDetectionByObservationID(${JSON.stringify(sourceRow.observation_id)})`,
+    );
+    if (!namedDetection) {
+      throw new Error(`Could not re-open the ${ENROLL_NAME} detection after reload`);
+    }
+    if (!namedDetection.itemText.includes(ENROLL_NAME)) {
+      throw new Error(
+        `Reload reopened a detection that was not named ${ENROLL_NAME}: ${namedDetection.itemText}`,
+      );
+    }
+    await waitFor(cdp, `${ENROLL_NAME} review panel after reload`, async () => {
+      const state = await runtime(cdp, 'window.__vigilSmoke.snapshot()');
+      return (
+        state.reviewPanels > 0 &&
+        state.text.includes('Open clip') &&
+        state.text.includes(ENROLL_NAME)
+      );
+    });
+    await capture(cdp, '04-enrolled-reload');
 
     await clickText(cdp, 'Open clip');
     await waitFor(cdp, 'clip video', async () => {
@@ -486,7 +653,7 @@ const main = async () => {
     for (const source of clipState.videoSources) {
       assertHAMediaProxyURL(source, 'Clip video');
     }
-    await capture(cdp, '03-clip-review');
+    await capture(cdp, '05-clip-review');
 
     await clickText(cdp, 'Back to snapshot');
     await waitFor(cdp, 'snapshot after clip', async () => {
@@ -506,7 +673,7 @@ const main = async () => {
         `Back to snapshot returned a different detector image: ${mediaIdentity(returnedSnapshotURL)} !== ${mediaIdentity(snapshotURL)}`,
       );
     }
-    await capture(cdp, '04-back-to-snapshot');
+    await capture(cdp, '06-back-to-snapshot');
 
     await clickText(cdp, 'Live');
     await waitFor(cdp, 'live view', async () => {
@@ -517,7 +684,7 @@ const main = async () => {
         !state.text.includes('Open clip')
       );
     });
-    await capture(cdp, '05-live-return');
+    await capture(cdp, '07-live-return');
 
     console.log('Vigil owner smoke passed:', targetURL);
   } finally {

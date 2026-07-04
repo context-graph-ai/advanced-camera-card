@@ -77,6 +77,31 @@ export const confirmedCowRow: VigilEventRow = {
   current_correction: 'Identity',
 };
 
+export const enrolledSourceRoshanRow: VigilEventRow = {
+  ...cowShedRow,
+  confirmed: true,
+  correction_recorded: false,
+  corrected_label: null,
+  current_correction: 'Enroll' as unknown as VigilEventRow['current_correction'],
+  entity_name: 'Roshan',
+};
+
+export const enrolledSourceMaxRow: VigilEventRow = {
+  ...enrolledSourceRoshanRow,
+  entity_name: 'Max',
+};
+
+export const laterMatchedRoshanRow: VigilEventRow = {
+  ...cowShedRow,
+  observation_id: 'obs-roshan-later-match',
+  observed_at: '2026-07-01T09:30:00Z',
+  confirmed: false,
+  correction_recorded: false,
+  corrected_label: null,
+  current_correction: null,
+  entity_name: 'Roshan',
+};
+
 export const bothFlagsWrongClassRow: VigilEventRow = {
   ...cowShedRow,
   confirmed: true,

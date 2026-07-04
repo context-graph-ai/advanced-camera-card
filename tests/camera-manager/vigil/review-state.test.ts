@@ -11,6 +11,7 @@ import {
   confirmedCowRow,
   correctedCowRow,
   cowShedRow,
+  enrolledSourceRoshanRow,
 } from './fixtures';
 
 describe('Vigil review state derivation', () => {
@@ -59,6 +60,27 @@ describe('Vigil review state derivation', () => {
     expect(deriveVigilDurableReviewState(cowShedRow)).toEqual({
       state: VigilDurableReviewState.Unreviewed,
     });
+  });
+
+  it('durable_state_enroll_is_named_positive_state_never_needs_review', () => {
+    const enrolled = deriveVigilDurableReviewState(enrolledSourceRoshanRow);
+    const identity = deriveVigilDurableReviewState(confirmedCowRow);
+    const wrongClass = deriveVigilDurableReviewState(correctedCowRow);
+    const falseAlarm = deriveVigilDurableReviewState({
+      ...cowShedRow,
+      current_correction: 'FalseAlarm',
+    });
+
+    expect(enrolled).toEqual({
+      state: 'enrolled',
+      toLabel: 'Roshan',
+      currentCorrection: 'Enroll',
+    });
+    expect(enrolled.state).not.toBe(VigilDurableReviewState.Unreviewed);
+    expect(enrolled.state).not.toBe(identity.state);
+    expect(enrolled.state).not.toBe(wrongClass.state);
+    expect(enrolled.state).not.toBe(falseAlarm.state);
+    expect(enrolled.state).not.toBe(VigilDurableReviewState.Reviewed);
   });
 
   it('durable_two_states_are_distinct_never_one_merged_reviewed', () => {

@@ -49,6 +49,37 @@ describe('VigilWhyDetailController', () => {
     expect(renderedViewModel).not.toContain('secret');
   });
 
+  it('why_detail_passes_recognition_name_score_reference_and_enrollment_provenance_without_credentials', async () => {
+    const hass = createHASS();
+    vi.mocked(hass.callWS).mockResolvedValueOnce({
+      ...whyDetail,
+      recognition: {
+        name: 'Roshan',
+        score: 0.94,
+        reference_label: 'enroll-detection-42',
+        enrolled_by_correction_id: 'corr-enroll-1',
+        camera_url: 'rtsp://user:secret@example.invalid/stream',
+        token: 'secret',
+      },
+    });
+
+    const detail = await createController().getWhy(hass, 'obs-roshan-later-match');
+    const rendered = JSON.parse(detail.renderedText);
+    const renderedViewModel = JSON.stringify(detail);
+
+    expect(rendered.recognition).toEqual({
+      name: 'Roshan',
+      score: 0.94,
+      reference_label: 'enroll-detection-42',
+      enrolled_by_correction_id: 'corr-enroll-1',
+    });
+    expect(typeof rendered.recognition.score).toBe('number');
+    expect(renderedViewModel).toContain('Roshan');
+    expect(renderedViewModel).toContain('corr-enroll-1');
+    expect(renderedViewModel).not.toContain('rtsp://');
+    expect(renderedViewModel).not.toContain('secret');
+  });
+
   it('precise_wrong_class_vs_false_alarm_type_is_read_from_why_not_feed_row', async () => {
     const hass = createHASS();
     vi.mocked(hass.callWS).mockResolvedValueOnce({
