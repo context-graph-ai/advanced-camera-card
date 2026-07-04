@@ -4,7 +4,12 @@ import {
   QueryResultsType,
 } from '../types';
 
-export type VigilCurrentCorrection = 'Identity' | 'WrongClass' | 'FalseAlarm' | null;
+export type VigilCurrentCorrection =
+  | 'Identity'
+  | 'WrongClass'
+  | 'FalseAlarm'
+  | 'Enroll'
+  | null;
 
 export interface VigilEventRow {
   observation_id: string;
@@ -37,6 +42,13 @@ export interface VigilCorrectionRecord {
   anchored_detection_id: string;
 }
 
+export interface VigilRecognitionDetail {
+  name: string;
+  score: number;
+  reference_label: string;
+  enrolled_by_correction_id: string | null;
+}
+
 export interface VigilWhyDetail {
   camera?: string;
   camera_name?: string;
@@ -49,5 +61,9 @@ export interface VigilWhyDetail {
   intention?: string;
   intention_description?: string;
   corrections: VigilCorrectionRecord[];
+  recognition?: unknown;
   [key: string]: unknown;
 }
+
+export const getVigilEventLabel = (row: VigilEventRow): string =>
+  row.entity_name?.trim() || row.class_name;

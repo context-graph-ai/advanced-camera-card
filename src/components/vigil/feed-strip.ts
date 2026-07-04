@@ -10,6 +10,7 @@ import {
 import { customElement, property, state } from 'lit/decorators.js';
 import { CameraManager } from '../../camera-manager/manager.js';
 import { resolveVigilCardCameraID } from '../../camera-manager/vigil/camera-id.js';
+import { getVigilEventLabel } from '../../camera-manager/vigil/types.js';
 import { VigilEventViewMedia } from '../../camera-manager/vigil/media.js';
 import { VigilDurableReviewState } from '../../camera-manager/vigil/review-state.js';
 import { QueryType } from '../../camera-manager/types.js';
@@ -168,6 +169,9 @@ export class AdvancedCameraCardVigilFeedStrip extends LitElement {
     if (row.review.state === VigilDurableReviewState.Dismissed) {
       return localize('vigil.feed.dismissed');
     }
+    if (row.review.state === VigilDurableReviewState.Enrolled) {
+      return localize('vigil.feed.named');
+    }
     return localize('vigil.feed.needs_review');
   }
 
@@ -247,7 +251,7 @@ export class AdvancedCameraCardVigilFeedStrip extends LitElement {
             ? html`<img
                 class="vigil-feed-strip__thumb"
                 src=${row.snapshotURL}
-                alt=${row.row.class_name}
+                alt=${getVigilEventLabel(row.row)}
               />`
             : html`<div class="vigil-feed-strip__thumb-placeholder">
                 ${renderProgressIndicator({
@@ -256,7 +260,9 @@ export class AdvancedCameraCardVigilFeedStrip extends LitElement {
                 })}
               </div>`}
           <span class="vigil-feed-strip__meta">
-            <span class="vigil-feed-strip__class">${row.row.class_name}</span>
+            <span class="vigil-feed-strip__class"
+              >${getVigilEventLabel(row.row)}</span
+            >
             <span class="vigil-feed-strip__subline">
               ${this._formatObservedAt(row.row.observed_at)}
               ${row.row.zone ? html`<span>${row.row.zone}</span>` : nothing}

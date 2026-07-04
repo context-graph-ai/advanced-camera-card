@@ -43,6 +43,7 @@
       "confirmed": "Confirmed",
       "corrected": "Corrected",
       "dismissed": "Dismissed",
+      "named": "Named",
       "local_badge": "Local",
       "saved_attribution": "saved locally",
       "wrong_blank": "Blank",

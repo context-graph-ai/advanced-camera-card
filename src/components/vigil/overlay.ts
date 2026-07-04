@@ -91,6 +91,7 @@ export class AdvancedCameraCardVigilOverlay extends LitElement {
       row?.observation_id ?? '',
       row?.current_correction ?? '',
       row?.corrected_label ?? '',
+      row?.entity_name ?? '',
       row?.confirmed ? 'confirmed' : '',
       row?.correction_recorded ? 'corrected' : '',
     ].join('|');
@@ -281,6 +282,8 @@ export class AdvancedCameraCardVigilOverlay extends LitElement {
         ? actionResult.label
         : state.state === VigilDurableReviewState.Confirmed
           ? localize('vigil.feed.confirmed')
+          : state.state === VigilDurableReviewState.Enrolled
+            ? localize('vigil.feed.named')
           : state.state === VigilDurableReviewState.Dismissed
             ? localize('vigil.feed.dismissed')
           : state.state === VigilDurableReviewState.Corrected
@@ -291,6 +294,8 @@ export class AdvancedCameraCardVigilOverlay extends LitElement {
         ? html`<span class="vigil-overlay__correction"
             >${state.fromLabel} -&gt; ${state.toLabel}</span
           >`
+        : state.state === VigilDurableReviewState.Enrolled && state.toLabel
+          ? html`<span class="vigil-overlay__correction">${state.toLabel}</span>`
         : nothing;
 
     return html`

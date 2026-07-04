@@ -5,6 +5,7 @@ export enum VigilDurableReviewState {
   Confirmed = 'confirmed',
   Corrected = 'corrected',
   Dismissed = 'dismissed',
+  Enrolled = 'enrolled',
   Reviewed = 'reviewed',
 }
 
@@ -22,6 +23,7 @@ type DurableRow = Pick<
   | 'correction_recorded'
   | 'corrected_label'
   | 'current_correction'
+  | 'entity_name'
 >;
 
 export const deriveVigilDurableReviewState = (
@@ -47,6 +49,23 @@ export const deriveVigilDurableReviewState = (
     return {
       state: VigilDurableReviewState.Dismissed,
       currentCorrection: 'FalseAlarm',
+    };
+  }
+
+  if (row.current_correction === 'Enroll') {
+    return {
+      state: VigilDurableReviewState.Enrolled,
+      toLabel: row.entity_name,
+      currentCorrection: 'Enroll',
+    };
+  }
+
+  const entityName = row.entity_name?.trim();
+  if (entityName) {
+    return {
+      state: VigilDurableReviewState.Enrolled,
+      toLabel: entityName,
+      currentCorrection: row.current_correction ?? null,
     };
   }
 

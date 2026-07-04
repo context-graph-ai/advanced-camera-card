@@ -230,6 +230,8 @@ export class VigilCorrectionsOverlayController {
             label:
               latestRowState.state === VigilDurableReviewState.Confirmed
                 ? localize('vigil.feed.confirmed')
+                : latestRowState.state === VigilDurableReviewState.Enrolled
+                  ? localize('vigil.feed.named')
                 : latestRowState.state === VigilDurableReviewState.Dismissed
                   ? localize('vigil.feed.dismissed')
                   : localize('vigil.feed.corrected'),
@@ -267,7 +269,12 @@ export class VigilCorrectionsOverlayController {
   ): boolean {
     if (payload.correction_type === 'enroll') {
       // Enrollment is confirmed by the server-authoritative name on the row.
-      return row.entity_name === payload.label;
+      return (
+        rowState.state === VigilDurableReviewState.Enrolled &&
+        rowState.currentCorrection === 'Enroll' &&
+        rowState.toLabel === payload.label &&
+        row.entity_name === payload.label
+      );
     }
     if (payload.correction_type === 'identity') {
       return (

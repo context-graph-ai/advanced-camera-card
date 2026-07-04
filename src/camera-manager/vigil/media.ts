@@ -5,7 +5,7 @@ import {
   ViewMediaType,
 } from '../../view/item';
 import { getVigilMediaIdentifier, getVigilSnapshotEndpoint } from './url';
-import { VigilEventRow } from './types';
+import { getVigilEventLabel, VigilEventRow } from './types';
 
 export class VigilEventViewMedia extends ViewMedia implements EventViewMedia {
   protected _row: VigilEventRow;
@@ -58,7 +58,7 @@ export class VigilEventViewMedia extends ViewMedia implements EventViewMedia {
   }
 
   public getTitle(): string | null {
-    return `${this._row.class_name} ${Math.round(this._row.confidence * 100)}`;
+    return `${getVigilEventLabel(this._row)} ${Math.round(this._row.confidence * 100)}`;
   }
 
   public getThumbnail(): string | null {
@@ -75,7 +75,7 @@ export class VigilEventViewMedia extends ViewMedia implements EventViewMedia {
   }
 
   public getWhat(): string[] | null {
-    return [this._row.class_name];
+    return [getVigilEventLabel(this._row)];
   }
 
   public getWhere(): string[] | null {

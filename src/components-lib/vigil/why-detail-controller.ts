@@ -1,5 +1,8 @@
 import { LitElement } from 'lit';
-import { VigilWhyDetail } from '../../camera-manager/vigil/types';
+import {
+  VigilRecognitionDetail,
+  VigilWhyDetail,
+} from '../../camera-manager/vigil/types';
 import { HomeAssistant } from '../../ha/types';
 import { localize } from '../../localize/localize';
 
@@ -21,6 +24,7 @@ export interface VigilWhyViewModel {
     label: string | null;
     correctionType: string | null;
   }[];
+  recognition: VigilRecognitionDetail | null;
   renderedText: string;
   preciseCorrectionType: string | null;
 }
@@ -53,6 +57,7 @@ export class VigilWhyDetailController {
           decision: null,
           intention: null,
           corrections: [],
+          recognition: null,
           renderedText: '',
           preciseCorrectionType: null,
         };
@@ -66,6 +71,7 @@ export class VigilWhyDetailController {
         decision: null,
         intention: null,
         corrections: [],
+        recognition: null,
         renderedText: '',
         preciseCorrectionType: null,
       };
@@ -82,6 +88,7 @@ export class VigilWhyDetailController {
       label: correction.label,
       correctionType: correction.correction_type,
     }));
+    const recognition = this._recognition(detail.recognition);
     const safeDetail = {
       camera,
       model,
@@ -89,6 +96,7 @@ export class VigilWhyDetailController {
       decision,
       intention,
       corrections,
+      ...(recognition ? { recognition } : {}),
     };
 
     this._host.requestUpdate();
@@ -101,6 +109,7 @@ export class VigilWhyDetailController {
       decision,
       intention,
       corrections,
+      recognition,
       renderedText: JSON.stringify(safeDetail),
       preciseCorrectionType: corrections[0]?.correctionType ?? null,
     };
@@ -108,6 +117,28 @@ export class VigilWhyDetailController {
 
   protected _firstString(...values: unknown[]): string | null {
     return values.find((value): value is string => typeof value === 'string') ?? null;
+  }
+
+  protected _recognition(value: unknown): VigilRecognitionDetail | null {
+    if (typeof value !== 'object' || value === null) {
+      return null;
+    }
+    const record = value as Record<string, unknown>;
+    const name = this._firstString(record.name);
+    const score = typeof record.score === 'number' ? record.score : null;
+    const referenceLabel = this._firstString(record.reference_label);
+    const enrolledByCorrectionID = this._firstString(
+      record.enrolled_by_correction_id,
+    );
+    if (!name || score === null || !referenceLabel) {
+      return null;
+    }
+    return {
+      name,
+      score,
+      reference_label: referenceLabel,
+      enrolled_by_correction_id: enrolledByCorrectionID,
+    };
   }
 
   protected _isNotFoundError(error: unknown): boolean {
