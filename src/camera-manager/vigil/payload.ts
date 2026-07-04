@@ -29,3 +29,12 @@ export const buildVigilFalseAlarmPayload = (
   detection_id: detectionID,
   correction_type: 'false_alarm',
 });
+
+export const buildVigilEnrollPayload = (
+  detectionID: string,
+  name: string,
+): VigilCorrectionPayload => ({
+  detection_id: detectionID,
+  correction_type: 'enroll',
+  label: name,
+});

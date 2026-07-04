@@ -26,7 +26,9 @@
       "wrong_picker_title": "Review item",
       "wrong_looks_right": "Reviewed",
       "wrong_fix": "Change item",
-      "wrong_nothing_there": "Ignore item"
+      "wrong_nothing_there": "Ignore item",
+      "enroll": "Name...",
+      "enroll_prompt": "Name this person, animal, or vehicle so future sightings are recognized:"
     },
     "feed": {
       "all_caught_up": "All caught up",

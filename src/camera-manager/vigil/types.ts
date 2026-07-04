@@ -21,6 +21,7 @@ export interface VigilEventRow {
   zone?: string | null;
   corrected_label?: string | null;
   current_correction?: VigilCurrentCorrection;
+  entity_name?: string | null;
 }
 
 export interface VigilEventQueryResults extends EventQueryResults {

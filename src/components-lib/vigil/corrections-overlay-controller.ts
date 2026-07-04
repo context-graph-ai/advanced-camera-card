@@ -1,5 +1,6 @@
 import { LitElement } from 'lit';
 import {
+  buildVigilEnrollPayload,
   buildVigilFalseAlarmPayload,
   buildVigilIdentityPayload,
   buildVigilWrongClassPayload,
@@ -162,6 +163,22 @@ export class VigilCorrectionsOverlayController {
     return this._publish(hass, row, buildVigilFalseAlarmPayload(row.observation_id));
   }
 
+  /**
+   * Enroll this detection's subject as a named entity ("mark as Roshan"). The
+   * readback confirms once the server-authoritative row carries entity_name.
+   */
+  public async enrollAs(
+    hass: HomeAssistant,
+    row: VigilEventRow,
+    name: string,
+  ): Promise<VigilCorrectionActionResult> {
+    return this._publish(
+      hass,
+      row,
+      buildVigilEnrollPayload(row.observation_id, name),
+    );
+  }
+
   public async readBackAfterColdReload(
     hass: HomeAssistant,
   ): Promise<{ rows: { row: VigilEventRow; state: VigilReviewStateViewModel }[] }> {
@@ -206,7 +223,7 @@ export class VigilCorrectionsOverlayController {
           rows.find((candidate) => candidate.observation_id === row.observation_id) ??
           row;
         latestRowState = deriveVigilDurableReviewState(latestRow);
-        if (this._matchesRequestedCorrection(latestRowState, payload)) {
+        if (this._matchesRequestedCorrection(latestRowState, payload, latestRow)) {
           this._host.requestUpdate();
           return {
             state: VigilCorrectionActionState.Done,
@@ -246,7 +263,12 @@ export class VigilCorrectionsOverlayController {
   protected _matchesRequestedCorrection(
     rowState: VigilReviewStateViewModel,
     payload: VigilCorrectionPayload,
+    row: VigilEventRow,
   ): boolean {
+    if (payload.correction_type === 'enroll') {
+      // Enrollment is confirmed by the server-authoritative name on the row.
+      return row.entity_name === payload.label;
+    }
     if (payload.correction_type === 'identity') {
       return (
         rowState.state === VigilDurableReviewState.Confirmed &&

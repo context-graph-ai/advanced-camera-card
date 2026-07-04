@@ -453,6 +453,22 @@ export class AdvancedCameraCardVigilOverlay extends LitElement {
             type="button"
             class="vigil-overlay__button"
             ?disabled=${this._pending}
+            @click=${() => {
+              const name = window.prompt(localize('vigil.corrections.enroll_prompt'));
+              const trimmed = name?.trim();
+              if (trimmed) {
+                void this._runCorrection((hass, row) =>
+                  this._correctionsController.enrollAs(hass, row, trimmed),
+                );
+              }
+            }}
+          >
+            ${localize('vigil.corrections.enroll')}
+          </button>
+          <button
+            type="button"
+            class="vigil-overlay__button"
+            ?disabled=${this._pending}
             @click=${() => this._showWhy()}
           >
             ${localize('vigil.why.ready')}

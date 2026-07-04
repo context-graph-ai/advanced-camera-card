@@ -39,3 +39,16 @@ describe('Vigil correction payloads', () => {
     expect(Object.hasOwn(payload, 'label')).toBe(false);
   });
 });
+
+describe('Vigil enroll payload', () => {
+  it('enroll_builds_enroll_payload_with_name_label', async () => {
+    const { buildVigilEnrollPayload } = await import(
+      '../../../src/camera-manager/vigil/payload'
+    );
+    expect(buildVigilEnrollPayload('obs-7f3a', 'Roshan')).toEqual({
+      detection_id: 'obs-7f3a',
+      correction_type: 'enroll',
+      label: 'Roshan',
+    });
+  });
+});
